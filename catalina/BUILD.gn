@@ -25,6 +25,13 @@ shared_library("catalina_system") {
   ldflags = [ "-Wl,-reexport-lSystem" ]
 }
 
+shared_library("catalina_security") {
+  sources = [ "security_compat.c" ]
+  configs += [ "//build:visibility_default" ]
+  ldflags = [ "-Wl,-reexport_framework,Security" ]
+  frameworks = [ "CoreFoundation.framework" ]
+}
+
 # Whole-library ICU re-exports require the component dylibs, not static archives.
 if (is_component_build) {
   shared_library("catalina_icu") {
@@ -50,6 +57,7 @@ if (is_component_build) {
 group("catalina") {
   deps = [
     ":catalina_cxx",
+    ":catalina_security",
     ":catalina_system",
   ]
   if (is_component_build) {
