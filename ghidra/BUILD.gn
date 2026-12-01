@@ -1,0 +1,48 @@
+import("//ghidra/gn/sources.gni")
+
+# Ghidra uses these CPU names in its module directories.
+_arch = current_cpu
+if (current_cpu == "x64") {
+  _arch = "x86_64"
+} else if (current_cpu == "arm64") {
+  _arch = "arm_64"
+}
+_platform = "${current_os}_$_arch"
+if (current_toolchain == "//build/toolchain:clang_ios_sim") {
+  _platform += "_simulator"
+}
+
+foreach(tool, ghidra_native_tools) {
+  executable(tool.name) {
+    output_dir = "$root_out_dir/ghidra/${tool.module}/build/os/$_platform"
+    sources = tool.sources
+    include_dirs = tool.include_dirs
+
+    # Upstream C++ uses RTTI and exceptions, and the GNU sources use legacy C.
+    configs -= [ "//build:compiler_defaults" ]
+    if (tool.name == "decompile" || tool.name == "sleigh") {
+      cflags_cc = [ "-std=c++11" ]
+      if (tool.name == "sleigh") {
+        cflags_cc += [ "-DLOCAL_ZLIB" ]
+        cflags_c = [ "-DNO_GZIP" ]
+      }
+    } else if (tool.name == "lzfse") {
+      cflags_c = [ "-std=c99" ]
+    } else {
+      defines = [
+        "HAVE_STDLIB_H",
+        "HAVE_STRING_H",
+      ]
+      if (tool.name == "demangler_gnu_v2_24") {
+        defines += [ "MAIN_CPLUS_DEM" ]
+      }
+    }
+  }
+}
+
+group("ghidra") {
+  deps = []
+  foreach(tool, ghidra_native_tools) {
+    deps += [ ":${tool.name}" ]
+  }
+}

@@ -227,9 +227,9 @@ template("clang_toolchain") {
       }
 
       tool("link") {
-        # Output executables to the root output directory, not obj
-        # directory.
-        outfile = "{{root_out_dir}}/{{target_output_name}}{{output_extension}}"
+        # Keep executables at the root by default and honor target output_dir.
+        default_output_dir = "{{root_out_dir}}"
+        outfile = "{{output_dir}}/{{target_output_name}}{{output_extension}}"
         rspfile = "$outfile.rsp"
 
         # -rpath @executable_path lets the binary resolve sibling dylibs
@@ -240,7 +240,8 @@ template("clang_toolchain") {
       }
     } else {
       tool("link") {
-        outfile = "{{root_out_dir}}/{{target_output_name}}{{output_extension}}"
+        default_output_dir = "{{root_out_dir}}"
+        outfile = "{{output_dir}}/{{target_output_name}}{{output_extension}}"
         rspfile = "$outfile.rsp"
 
         # -Wl,-rpath,$ORIGIN ↔ -Wl,-rpath,@executable_path on macOS.

@@ -125,6 +125,37 @@ SHA256:
    Keep the generator's triples and deployment versions synchronized with
    `build/toolchain/BUILD.gn`.
 
+## Ghidra source archive
+
+1. Set the target release tag. The current tag is
+   [`Ghidra_12.2_build`](https://github.com/NationalSecurityAgency/ghidra/releases/tag/Ghidra_12.2_build).
+   Download and extract its source archive.
+
+   ```bash
+   ghidra_tag='<newer-release-tag>'
+   mkdir -p out/dependency-upgrades
+   ghidra_upgrade_dir="$(mktemp -d "$PWD/out/dependency-upgrades/ghidra.XXXXXX")"
+   curl -fL --retry 3 -o "$ghidra_upgrade_dir/source.tar.gz" \
+       "https://github.com/NationalSecurityAgency/ghidra/archive/refs/tags/$ghidra_tag.tar.gz"
+   tar -xzf "$ghidra_upgrade_dir/source.tar.gz" -C "$ghidra_upgrade_dir"
+   ```
+
+2. Update `ghidra/BUILD.gn` for changed native compiler settings and
+   `ghidra/LICENSE` for changed upstream notices or license terms. If the
+   native source declaration syntax changed, update `util/update_ghidra_sources.sh`.
+
+3. Import the native sources and headers from the extracted archive, regenerate
+   `gn/sources.gni`, and replace `ghidra/`.
+
+   ```bash
+   ./util/update_ghidra_sources.sh \
+       "$ghidra_upgrade_dir/ghidra-$ghidra_tag" "$ghidra_upgrade_dir/next" &&
+       mv ghidra "$ghidra_upgrade_dir/previous" &&
+       mv "$ghidra_upgrade_dir/next" ghidra
+   ```
+
+4. Set the release tag and link in step 1.
+
 ## ICU release archive
 
 Current release: [ICU4C 79.1](https://github.com/unicode-org/icu/releases/tag/release-79.1).

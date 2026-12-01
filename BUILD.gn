@@ -21,6 +21,10 @@ group("default") {
   }
 }
 
+group("ghidra_natives") {
+  deps = [ "//ghidra" ]
+}
+
 # testonly so this group can pull in test executables (which depend on the
 # testonly //googletest:gtest target). Kept out of :default so production
 # builds don't drag in test code; build with `ninja -C out/Default tests`.
