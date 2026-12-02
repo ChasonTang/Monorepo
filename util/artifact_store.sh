@@ -12,7 +12,12 @@ exists() { [ -e "$1" ] || [ -L "$1" ]; }
 
 is_id() {
     case $1 in *[!0-9a-f]*) return 1 ;; esac
-    [ "${#1}" -eq 40 ]
+    case ${#1} in 40|64) return 0 ;; *) return 1 ;; esac
+}
+
+id_format() {
+    is_id "$1" || return 1
+    if [ "${#1}" -eq 40 ]; then printf '%s\n' sha1; else printf '%s\n' sha256; fi
 }
 
 git_repo() { git --git-dir="$repo" "$@"; }
@@ -23,18 +28,24 @@ set_store() {
     export repo
 }
 
-init_sha1() {
+init_store() {
     # Older Apple Git only knows SHA-1 and predates --object-format.
     case $(git init -h 2>&1) in
-        *--object-format*) git init -q --bare --template= --object-format=sha1 "$1" ;;
-        *) git init -q --bare --template= "$1" ;;
+        *--object-format*) git init -q --bare --template= --object-format="$2" "$1" ;;
+        *) [ "$2" = sha1 ] || die '当前 Git 不支持 SHA-256，请使用支持该对象格式的 Git'
+           git init -q --bare --template= "$1" ;;
     esac
 }
 
 check_store() {
-    [ "$(git_repo rev-parse --is-bare-repository)" = true ] &&
-        [ "$(git_repo hash-object -t tree --stdin </dev/null)" = 4b825dc642cb6eb9a060e54bf8d69288fbee4904 ] ||
-        { printf '需要 SHA-1 裸 Git 仓库：%s\n' "$repo" >&2; return 1; }
+    [ "$(git_repo rev-parse --is-bare-repository)" = true ] ||
+        { printf '需要当前 Git 可读取的裸仓库：%s\n' "$repo" >&2; return 1; }
+    # hash-object reports a native OID even on Git without --show-object-format.
+    empty_tree=$(git_repo hash-object -t tree --stdin </dev/null) || return 1
+    store_format=$(id_format "$empty_tree") ||
+        { printf '无法识别制品库对象格式：%s\n' "$repo" >&2; return 1; }
+    [ -z "${1-}" ] || [ "$1" = "$store_format" ] ||
+        { printf '制品库对象格式为 %s，要求 %s：%s\n' "$store_format" "$1" "$repo" >&2; return 1; }
 }
 
 published() {

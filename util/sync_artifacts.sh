@@ -46,7 +46,7 @@ rows=$(awk -F '\t' -v host="$host" '
     NF != 3 { fail("每条记录需要用 TAB 分隔的宿主类型、ID 和 to") }
     $1 !~ /^[a-z0-9][a-z0-9._]*-[a-z0-9][a-z0-9._]*$/ { fail("宿主类型应为 <系统>-<架构>：" $1) }
     $1 != host { next }
-    length($2) != 40 || $2 ~ /[^0-9a-f]/ { fail("非法工件 ID：" $2) }
+    (length($2) != 40 && length($2) != 64) || $2 ~ /[^0-9a-f]/ { fail("非法工件 ID：" $2) }
     $3 == "" || $3 ~ /(^\/|\/$|\/\/|(^|\/)(\.|\.\.)(\/|$))/ { fail("非法 to：" $3) }
     {
         for (i = 1; i <= n; i++)
@@ -143,15 +143,17 @@ sync_one() {
     # differently spelled parent since the group preflight.
     check_path "$to"
     recover
+    format=$(id_format "$id") || pull_failed
     if [ -d "$dest" ]; then
         [ -n "$work" ] || make_work
-        if [ ! -d "$work/verify.git" ]; then init_sha1 "$work/verify.git"; fi
-        if actual=$(tree_id "$dest" "$work/verify.git" "") && [ "$actual" = "$id" ]; then
+        verify_repo=$work/verify-$format.git
+        if [ ! -d "$verify_repo" ]; then init_store "$verify_repo" "$format"; fi
+        if actual=$(tree_id "$dest" "$verify_repo" "") && [ "$actual" = "$id" ]; then
             finish_txn
             return 0
         fi
     fi
-    check_store && published "$id" || pull_failed
+    check_store "$format" && published "$id" || pull_failed
     if [ -d "$dest" ]; then
         (cd -P "$repo" && case "$PWD/" in "${project%/}/$to/"*) exit 1 ;; esac) ||
             die "制品库位于待替换的安装目录内：$to"

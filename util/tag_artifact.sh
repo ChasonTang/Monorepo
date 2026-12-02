@@ -9,10 +9,10 @@ case ${1-} in -h|--help) printf '%s\n' "$usage"; exit 0 ;; esac
 set_store "$2"
 id=$3
 tag=$4
-is_id "$id" || die "非法工件 ID：$id"
+format=$(id_format "$id") || die "非法工件 ID：$id"
 case $tag in ''|[!a-z0-9]*|*[!a-z0-9._-]*) die "非法标签：$tag" ;; esac
-if is_id "$tag"; then die "标签名保留给工件 ID：$tag"; fi
-check_store
+if [ "${#tag}" -eq "${#id}" ] && is_id "$tag"; then die "标签名保留给工件 ID：$tag"; fi
+check_store "$format"
 published "$id" || die "工件未发布：$id"
 make_work
 blob=$(printf '%s' "$id" | git_repo hash-object -w --stdin)
