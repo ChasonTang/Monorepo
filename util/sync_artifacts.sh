@@ -6,12 +6,14 @@ tab=$(printf '\t')
 newline='
 '
 
-usage="用法：$0 --store REPO LOCKFILE"
+usage="Usage: $0 --store REPO LOCKFILE
+
+Install this host's artifacts at paths relative to the lockfile's directory."
 parse_store_options "$@"
 shift "$option_count"
 [ "$#" -eq 1 ] && [ -n "$1" ] || usage_error
 case $1 in /*) manifest=$1 ;; *) manifest=$PWD/$1 ;; esac
-[ -f "$manifest" ] || die "找不到依赖清单：$manifest"
+[ -f "$manifest" ] || die "expected the artifact lockfile '$manifest' to be a regular file"
 cd -P "${manifest%/*}/"
 set_host_os
 arch=$(uname -m)
@@ -22,22 +24,26 @@ esac
 host=$os-$arch
 
 # Some versions of awk silently truncate text records at NUL.
-tr -d '\000' < "$manifest" | cmp -s "$manifest" - || die "清单含有 NUL 或无法读取：$manifest"
+tr -d '\000' < "$manifest" | cmp -s "$manifest" - || die "lockfile '$manifest' contains a NUL byte or could not be read"
 rows=$(awk -F '\t' -v host="$host" '
     function fail(msg) { print FILENAME ":" FNR ": " msg | "cat >&2"; exit 1 }
     { sub(/\r$/, "") }
     /^#/ || /^$/ { next }
-    NF != 3 { fail("每条记录需要用 TAB 分隔的宿主类型、ID 和 to") }
-    $1 !~ /^[a-z0-9][a-z0-9._]*-[a-z0-9][a-z0-9._]*$/ { fail("宿主类型应为 <系统>-<架构>：" $1) }
+    NF != 3 { fail("expected three tab-separated fields (host, tag, and install path)") }
+    $1 !~ /^[a-z0-9][a-z0-9._]*-[a-z0-9][a-z0-9._]*$/ {
+        fail("invalid host \"" $1 "\" (expected <os>-<arch>, such as mac-arm64)")
+    }
     $1 != host { next }
-    $3 == "" || $3 ~ /(^\/|\/$|\/\/|(^|\/)(\.|\.\.)(\/|$))/ { fail("非法 to：" $3) }
+    $3 == "" || $3 ~ /(^\/|\/$|\/\/|(^|\/)(\.|\.\.)(\/|$))/ {
+        fail("invalid install path \"" $3 "\" (use a relative path without empty, \".\", or \"..\" components)")
+    }
     {
         for (i = 1; i <= n; i++)
             if (index($3 "/", path[i] "/") == 1 || index(path[i] "/", $3 "/") == 1)
-                fail("安装目录冲突：[" line[i] "] [" $0 "]")
+                fail("install paths overlap between [" line[i] "] and [" $0 "]")
         path[++n] = $3
         line[n] = $0
-        # Put the ID last so sh read preserves an empty ID for the diagnostic.
+        # Put the tag last so sh read preserves an empty tag for the diagnostic.
         printf "%d\t%s\t%s\n", FNR, $3, $2
     }
 ' "$manifest") || exit 1
@@ -48,23 +54,30 @@ check_path() {
     while :; do
         prefix=$prefix/${pending%%/*}
         if [ -L "$prefix" ] || { exists "$prefix" && [ ! -d "$prefix" ]; }; then
-            die "安装路径被占用：$prefix"
+            die "a symlink or non-directory blocks the install path '$prefix'"
         fi
         case $pending in
             */*)
-                if [ -d "$prefix" ] && [ ! -x "$prefix" ]; then die "无法检查安装路径：$prefix"; fi
+                if [ -d "$prefix" ] && [ ! -x "$prefix" ]; then die "cannot traverse install directory '$prefix'"; fi
                 pending=${pending#*/} ;;
             *) break ;;
         esac
     done
 }
 
-# Finish the preflight for every active dependency before opening the store.
-printf '%s\n' "$rows" | while IFS="$tab" read -r line_no to id; do
-    is_id "$id" || die "$manifest:$line_no: 非法工件 ID：$id"
+# Check every active name and path before opening the store.
+printf '%s\n' "$rows" | while IFS="$tab" read -r line_no to tag; do
+    is_tag_name "$tag" || die "$manifest:$line_no: invalid artifact tag '$tag'"
     check_path "$to"
 done
 check_store
+# Resolve the whole group before changing any installation directory.
+resolved_rows=$(
+    printf '%s\n' "$rows" | while IFS="$tab" read -r line_no to tag; do
+        id=$(tag_tree_id "$tag") || die "$manifest:$line_no: cannot resolve artifact tag '$tag'"
+        printf '%s\t%s\t%s\n' "$tag" "$id" "$to"
+    done
+) || exit 1
 
 # Immediate tree names cannot contain '/'. Use that byte for embedded newlines
 # while comparing records as text. xargs validates raw names before encoding.
@@ -72,7 +85,7 @@ read_tree() {
     { git_repo ls-tree --full-tree -z "$1" && printf 'tree-end\000'; } |
         xargs -0 sh -c '
             for entry do
-                case $entry in */*) echo "tree 条目含有斜杠" >&2; exit 255 ;; esac
+                case $entry in */*) echo "Git tree entry contains a slash in its name" >&2; exit 255 ;; esac
             done
             printf "%s\000" "$@" | tr "\012\000" "/\012"
         ' sh
@@ -95,7 +108,7 @@ directory_plan() {
         $0 == "local-end" && phase == 1 { phase = 2; next }
         {
             t = index($0, "\t")
-            if (!t) fail("无效的目录条目")
+            if (!t) fail("directory listing entry is missing its tab separator")
             header = substr($0, 1, t - 1)
             name = substr($0, t + 1)
             if (phase == 0) {
@@ -103,12 +116,12 @@ directory_plan() {
                 if (name == "" || name == "." || name == ".." || (key in wanted) ||
                     split(header, h, " ") != 3 || length(h[3]) != width || h[3] ~ /[^0-9a-f]/ ||
                     (h[1] " " h[2]) !~ /^(040000 tree|100644 blob|100755 blob|120000 blob)$/)
-                    fail("无效的 Git tree 条目：" $0)
+                    fail("invalid or unsupported Git tree entry [" $0 "]")
                 order[++n] = key
                 wanted[key] = h[1] " " h[3]
             } else if (phase == 1 && substr(name, 1, 2) == "./") {
                 actual[name] = header
-            } else fail("无效的本地目录条目：" $0)
+            } else fail("unexpected entry in local directory listing [" $0 "]")
         }
         END {
             if (bad || phase != 2) exit 1
@@ -150,7 +163,7 @@ hash_batch() {
 # that now resolves can be an alias of a different entry on this volume.
 clear_path() {
     if [ "$before" = missing ]; then
-        if exists "$path"; then die "安装时条目路径冲突：$PWD/$path"; fi
+        if exists "$path"; then die "an existing entry blocks installation at '$PWD/$path'"; fi
     else
         rm -rf "$path"
     fi
@@ -197,18 +210,18 @@ fetch_batch() {
             entry_fields "$entry"
             IFS=' ' read -r result type size extra <&3 &&
                 [ "$result" = "$oid" ] && [ "$type" = blob ] && [ -z "$extra" ] ||
-                die "无法读取 blob：$oid ($PWD/$path)"
-            case $size in ''|*[!0-9]*) die "无效的 blob 长度：$oid" ;; esac
+                die "cannot read blob $oid for '$PWD/$path'"
+            case $size in ''|*[!0-9]*) die "Git reported an invalid size '$size' for blob $oid" ;; esac
             clear_path || exit 1
             if [ "$mode" = 120000 ]; then
                 target=$(dd bs=1 count="$size" <&3 2>/dev/null && printf .) || exit 1
                 target=${target%.}
                 [ "${#target}" -eq "$size" ] && ln -s -- "$target" "$path" ||
-                    die "无法还原软链接：$PWD/$path"
+                    die "cannot restore symlink '$PWD/$path'"
             else
-                write_file || die "无法完整写入：$PWD/$path"
+                write_file || die "cannot restore file '$PWD/$path' from blob $oid"
             fi
-            IFS= read -r separator <&3 && [ -z "$separator" ] || die "blob 内容不完整：$oid"
+            IFS= read -r separator <&3 && [ -z "$separator" ] || die "expected a newline after the contents of blob $oid"
         done
         IFS= read -r marker <&3 && [ "$marker" = batch-end ]
     )
@@ -231,14 +244,14 @@ sync_batch() {
             120000)
                 if [ "$before" != missing ] && [ -L "$path" ]; then
                     actual=$(hash_link "$path") || return 1
-                    is_id "$actual" || die "无法校验软链接：$PWD/$path"
+                    is_id "$actual" || die "Git returned an invalid blob ID for symlink '$PWD/$path'"
                     if [ "$actual" = "$oid" ]; then continue; fi
                 fi ;;
             *)
                 if hashable_file; then
                     actual=${hashes%%"$newline"*}
                     hashes=${hashes#*"$newline"}
-                    is_id "$actual" || die "无法校验：$PWD/$path"
+                    is_id "$actual" || die "Git returned an invalid blob ID for file '$PWD/$path'"
                     if [ "$actual" = "$oid" ]; then
                         [ "$before" = "$mode" ] || fix_file_mode || return 1
                         continue
@@ -247,7 +260,7 @@ sync_batch() {
         esac
         set -- "$@" "$entry"
     done
-    [ -z "$hashes" ] || die "git hash-object 返回多余结果"
+    [ -z "$hashes" ] || die "git hash-object returned more IDs than there are files in the batch"
     if [ "$#" -gt 0 ]; then fetch_batch "$@" || return 1; fi
 }
 
@@ -276,22 +289,21 @@ sync_directory() (
     listing=$(read_tree "$1") || exit 1
     case "$newline$listing" in
         *"$newline"tree-end) ;;
-        *) die "无法完整读取 tree：$1" ;;
+        *) die "incomplete listing for Git tree $1" ;;
     esac
     cd -P "$2" || exit 1
-    plan=$(directory_plan "$listing") || die "无法完整比对目录：$PWD"
+    plan=$(directory_plan "$listing") || die "cannot compare '$PWD' with Git tree $1"
     apply_plan
 )
 
-pull_failed() { die "工件 $id 拉取失败：$to"; }
+pull_failed() { die "cannot install artifact '$tag' at '$to'"; }
 
 sync_one() {
     dest=./$to
-    published "$id" || pull_failed
     mkdir -p "$dest" || pull_failed
     sync_directory "$id" "$dest" || pull_failed
 }
 
-printf '%s\n' "$rows" | while IFS="$tab" read -r line_no to id; do
+printf '%s\n' "$resolved_rows" | while IFS="$tab" read -r tag id to; do
     sync_one
 done

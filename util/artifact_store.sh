@@ -45,10 +45,14 @@ is_id() {
     [ "${#1}" -eq "$oid_length" ]
 }
 
+is_tag_name() {
+    case $1 in ''|[!a-z0-9]*|*[!a-z0-9._-]*) return 1 ;; esac
+    if is_id "$1"; then return 1; fi
+    git check-ref-format "refs/tags/$1"
+}
+
 git_repo() { git --git-dir="$repo" "$@"; }
 hash_blob() { git_repo hash-object --no-filters "$@"; }
-# The empty old OID makes creation conditional on the ref being absent.
-create_ref() { git_repo update-ref --no-deref "$1" "$2" ""; }
 
 set_store() {
     case $1 in /*) repo=$1 ;; *) repo=$PWD/$1 ;; esac
@@ -60,22 +64,51 @@ set_host_os() {
     case $os in
         Darwin) os=mac ;;
         Linux) os=linux ;;
-        *) die "不支持的宿主系统：$os" ;;
+        *) die "unsupported host operating system '$os' (expected Darwin or Linux)" ;;
     esac
 }
 
 check_store() {
     [ "$(git_repo rev-parse --is-bare-repository)" = true ] ||
-        { printf '需要当前 Git 可读取的裸仓库：%s\n' "$repo" >&2; return 1; }
+        { printf 'cannot open %s as a bare Git repository\n' "$repo" >&2; return 1; }
     # The empty tree exposes the native OID width even on Catalina's Git.
     empty_tree=$(git_repo hash-object -t tree --stdin </dev/null) || return 1
     is_id "$empty_tree" ||
-        { printf '制品库必须使用 SHA-1 对象格式：%s\n' "$repo" >&2; return 1; }
+        { printf 'artifact store %s must use the SHA-1 object format\n' "$repo" >&2; return 1; }
 }
 
-published() {
-    [ "$(git_repo show-ref --verify --hash "refs/artifacts/$1")" = "$1" ] &&
-        [ "$(git_repo cat-file -t "$1")" = tree ]
+tag_tree_id() {
+    tag_ref=refs/tags/$1
+    # A literal filter can include descendants. Compare the spelling Git enumerated.
+    tag_record=$(git_repo for-each-ref --count=1 \
+        --format='%(refname) %(objecttype) %(objectname) %(flag)' "$tag_ref") ||
+        die "cannot look up tag '$1' in $repo"
+    printf '%s\n' "$tag_record" | {
+        IFS=' ' read -r stored_ref object_type tag_id flags
+        [ "$stored_ref" = "$tag_ref" ] || die "no readable tag named '$1' in $repo"
+        case ,$flags, in *,symref,*) die "tag '$1' is a symbolic reference" ;; esac
+        [ "$object_type" = tree ] || die "expected tag '$1' to point directly to a tree (found $object_type)"
+        printf '%s\n' "$tag_id"
+    }
+}
+
+create_tag() {
+    tag_ref=refs/tags/$1
+    # An empty old OID can also match a dangling symref.
+    if git_repo symbolic-ref -q "$tag_ref" >/dev/null; then
+        # A differently spelled loose symref may shadow the requested packed tag.
+        current_id=$(tag_tree_id "$1" 2>/dev/null) || die "a symbolic reference occupies the tag name '$1'"
+    else
+        [ "$?" -eq 1 ] || die "cannot inspect Git reference '$tag_ref'"
+        if ref_error=$(git_repo update-ref --no-deref "$tag_ref" "$2" "" 2>&1); then
+            return 0
+        fi
+        current_id=$(tag_tree_id "$1") || {
+            printf '%s\n' "$ref_error" >&2
+            die "cannot create tag '$1'"
+        }
+    fi
+    [ "$current_id" = "$2" ] || die "tag '$1' already points to tree $current_id"
 }
 
 # The sentinel preserves trailing newlines in the link text.
@@ -92,7 +125,7 @@ unsupported() {
     elif [ -c "$1" ]; then kind='character device'
     else kind=unknown
     fi
-    die "不支持的节点：$1 ($kind)"
+    die "unsupported file type ($kind) at '$1'"
 }
 
 check_source() {
