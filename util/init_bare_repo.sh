@@ -10,7 +10,6 @@ case ${1-} in
     -*) usage_error ;;
 esac
 [ "$#" -eq 1 ] && [ -n "$1" ] || usage_error
-command -v git >/dev/null 2>&1 || die '找不到 git，请先安装 Git。'
 
 set_store "$1"
 if exists "$repo"; then

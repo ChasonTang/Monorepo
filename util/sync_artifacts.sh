@@ -89,7 +89,7 @@ directory_plan() {
                 -type f -exec printf '100644\t%s\000' {} + -o \
                 -exec printf 'other\t%s\000' {} + \) && printf 'local-end\000'
         } | tr '\012\000' '/\012'
-    } | awk -v width="$oid_length" -v check="$2" '
+    } | awk -v width="$oid_length" '
         function fail(msg) { print msg | "cat >&2"; bad = 1; exit 1 }
         $0 == "tree-end" && phase == 0 { phase = 1; next }
         $0 == "local-end" && phase == 1 { phase = 2; next }
@@ -114,13 +114,11 @@ directory_plan() {
             if (bad || phase != 2) exit 1
             for (key in actual) {
                 if (key in wanted) continue
-                if (check) fail("多余的安装条目：" key)
                 print "extra remove -\t" substr(key, 3)
             }
             for (i = 1; i <= n; i++) {
                 key = order[i]
-                if (check && !(key in actual)) fail("安装卷无法保留条目原名：" key)
-                if (!check) print ((key in actual) ? actual[key] : "missing") " " wanted[key] "\t" substr(key, 3)
+                print ((key in actual) ? actual[key] : "missing") " " wanted[key] "\t" substr(key, 3)
             }
         }
     '
@@ -281,11 +279,8 @@ sync_directory() (
         *) die "无法完整读取 tree：$1" ;;
     esac
     cd -P "$2" || exit 1
-    plan=$(directory_plan "$listing" 0) || die "无法完整比对目录：$PWD"
-    apply_plan || exit 1
-    case "$newline$plan" in
-        *"$newline"missing' '*) directory_plan "$listing" 1 || exit 1 ;;
-    esac
+    plan=$(directory_plan "$listing") || die "无法完整比对目录：$PWD"
+    apply_plan
 )
 
 pull_failed() { die "工件 $id 拉取失败：$to"; }
