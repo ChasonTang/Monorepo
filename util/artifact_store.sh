@@ -46,7 +46,7 @@ is_id() {
 }
 
 is_tag_name() {
-    case $1 in ''|[!a-z0-9]*|*[!a-z0-9._-]*) return 1 ;; esac
+    case $1 in ''|[!a-z0-9]*|*[!a-z0-9._/@-]*) return 1 ;; esac
     if is_id "$1"; then return 1; fi
     git check-ref-format "refs/tags/$1"
 }
