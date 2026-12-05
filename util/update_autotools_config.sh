@@ -43,7 +43,7 @@ TARGETS=(
     'ios_arm64|arm64-apple-ios15.0|iPhoneOS.sdk'
     'ios_sim_arm64|arm64-apple-ios15.0-simulator|iPhoneSimulator.sdk'
     'ios_sim_x64|x86_64-apple-ios15.0-simulator|iPhoneSimulator.sdk'
-    'linux_x64|x86_64-unknown-linux-gnu|debian_bullseye_amd64-sysroot'
+    'linux_x64|x86_64-unknown-linux-gnu|linux-amd64-sysroot'
 )
 TARGET_NAMES=()
 for target in "${TARGETS[@]}"; do
