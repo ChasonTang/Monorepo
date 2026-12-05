@@ -29,7 +29,7 @@ esac
 is_tag_name "$product/$tag_suffix" || usage_error "invalid artifact tag derived from '$locator'"
 check_store
 
-work=$(mktemp -d "${TMPDIR:-/tmp}/publish-$product.XXXXXX")
+work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
 
