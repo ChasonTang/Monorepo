@@ -7,12 +7,12 @@ A C/C++ monorepo built with GN + Ninja.
 - **macOS** requires at least the Command Line Tools for Xcode
   (`xcode-select --install`). Full Xcode is recommended for development and
   required to extract the Apple SDKs in [Quick Start](#quick-start).
-- **Linux** requires `git`, `curl`, `ca-certificates`, and `unzip`.
+- **Linux** requires `git`, `curl`, `ca-certificates`, `unzip`, and `xz`.
   On Debian 13, run the following as root. It includes `ca-certificates` so
   `curl` can verify HTTPS downloads when APT skips recommended packages.
 
   ```sh
-  apt-get install --no-install-recommends git curl ca-certificates unzip
+  apt-get install --no-install-recommends git curl ca-certificates unzip xz-utils
   ```
 
 ## Quick Start
