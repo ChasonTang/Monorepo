@@ -19,9 +19,9 @@ If any of these paths is a symlink in the supplied Xcode.app, set that variable 
 
 ## 2. Set the artifact tags
 
-Use `PRODUCT/VERSION` for each tag, for example `ios-sdk/14.4`. Read `Version` from `SDKSettings.json` or `SDKSettings.plist` in the corresponding SDK directory.
+Publish each SDK only under `PRODUCT/VERSION-BUILD`, including the first build of a version.
 
-To distinguish builds of the same SDK version, use `PRODUCT/VERSION-BUILD`. Choose one lookup below and lowercase the SDK build number in the tag. For example, iOS SDK `14.4` with build `18D46` becomes `ios-sdk/14.4-18d46`.
+Read `Version` from `SDKSettings.json` or `SDKSettings.plist` in that SDK's directory. Look up its `ProductBuildVersion` using one of the methods below and lowercase it in the tag. For example, iOS SDK `14.4` with build `18D46` becomes `ios-sdk/14.4-18d46`.
 
 | Available input | How to get the SDK build number |
 | --- | --- |
@@ -30,12 +30,12 @@ To distinguish builds of the same SDK version, use `PRODUCT/VERSION-BUILD`. Choo
 | SDK directory on disk | Read `ProductBuildVersion` from `System/Library/CoreServices/SystemVersion.plist` inside the SDK. On macOS, for example, run `/usr/libexec/PlistBuddy -c 'Print :ProductBuildVersion' "$ios_sdk/System/Library/CoreServices/SystemVersion.plist"`. The same file also contains the SDK version in `ProductVersion`. |
 | Xcode 26.2 bundle on disk | Read `ProductBuildVersion` from `$platforms/<platform>.platform/version.plist`. Use `MacOSX`, `iPhoneOS`, or `iPhoneSimulator` for `<platform>`. For example, on macOS run `/usr/libexec/PlistBuddy -c 'Print :ProductBuildVersion' "$platforms/iPhoneOS.platform/version.plist"`. |
 
-Replace each placeholder with that SDK's version, including the build suffix if needed.
+Fill in each SDK's version and lowercase build number.
 
 ```sh
-macos_tag='macos-sdk/<macos-sdk-version>'
-ios_tag='ios-sdk/<ios-device-sdk-version>'
-simulator_tag='ios-simulator-sdk/<ios-simulator-sdk-version>'
+macos_tag='macos-sdk/<macos-sdk-version>-<macos-sdk-build>'
+ios_tag='ios-sdk/<ios-device-sdk-version>-<ios-device-sdk-build>'
+simulator_tag='ios-simulator-sdk/<ios-simulator-sdk-version>-<ios-simulator-sdk-build>'
 ```
 
 ## 3. Publish each SDK
