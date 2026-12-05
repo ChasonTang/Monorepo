@@ -8,7 +8,3 @@
 
 # Extracted Apple SDKs (produced by extract_sdk.sh)
 /build/sdk/
-
-# Xcode.app dropped at repo root for extract_sdk.sh (downloaded by developer,
-# not committed — multi-GB bundle)
-/Xcode.app/

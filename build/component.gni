@@ -3,7 +3,7 @@
 #   is_component_build = true  -> shared_library (fast incremental relinks)
 #   is_component_build = false -> static_library
 #
-# is_debug independently controls debug/release compiler settings.
+# is_component_build defaults to is_debug and can be overridden in either mode.
 #
 # Use exactly like shared_library / static_library; all invoker variables are
 # forwarded. Default configs come from set_defaults("component") in

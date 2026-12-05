@@ -1,15 +1,9 @@
-# Monorepo
-
-A C/C++ monorepo built with GN + Ninja.
-
 ## Requirements
 
-- **macOS** requires at least the Command Line Tools for Xcode
-  (`xcode-select --install`). Full Xcode is recommended for development and
-  required to extract the Apple SDKs in [Quick Start](#quick-start).
-- **Linux** requires `git`, `curl`, `ca-certificates`, `unzip`, and `xz`.
-  On Debian 13, run the following as root. It includes `ca-certificates` so
-  `curl` can verify HTTPS downloads when APT skips recommended packages.
+- GN builds require **x86_64 macOS** and the Command Line Tools for Xcode
+  (`xcode-select --install`). Full Xcode is recommended for development.
+- The artifact scripts on **Linux** require `git`, `curl`, `ca-certificates`,
+  `unzip`, and `xz`.
 
   ```sh
   apt-get install --no-install-recommends git curl ca-certificates unzip xz-utils
@@ -17,66 +11,53 @@ A C/C++ monorepo built with GN + Ninja.
 
 ## Quick Start
 
-Requires macOS and the full
-[Xcode app](https://developer.apple.com/download/all/) placed or symlinked at
-`./Xcode.app`. Run from the repository root:
+ARTIFACT_STORE is the path to the local bare Git repository containing the
+artifacts pinned in `artifacts.lock`.
 
 ```bash
 git submodule update --init --recursive
-./sync_tools.sh                  # gn, ninja, clang, jq, cfssl → ./tool/
-./extract_sdk.sh                 # macOS + iOS SDKs → ./build/sdk/
-./tool/gn gen out --check
-./tool/ninja -C out
+./util/sync_artifacts.sh --store ARTIFACT_STORE artifacts.lock
+./tool/gn/gn gen out --check
+./tool/ninja/ninja -C out
 ```
-
-Rerun `sync_tools.sh` to update GN, Clang, jq, CFSSL, and CFSSLJSON when their reported
-versions differ from the pins. Ninja is skipped whenever `tool/ninja` exists;
-remove it before rerunning to reinstall or upgrade it. Rerun `extract_sdk.sh` to
-refresh Apple SDKs.
-
-See [Dependency upgrades](docs/dependency_upgrades.md) for updating the tools
-and Linux sysroot from a newer Flutter release.
-
-## Cross-compilation
-
-Apple targets use `build/sdk/{MacOSX,iPhoneOS,iPhoneSimulator}.sdk/` from Quick
-Start. For Linux x64, run `./sync_linux_sysroot.sh` to install the Debian
-bullseye sysroot at `build/sdk/debian_bullseye_amd64-sysroot/`.
-An existing sysroot directory is skipped without a version check; remove it
-before rerunning to reinstall or upgrade it. New downloads are SHA256-verified.
-
-All targets build on macOS. Use a separate output directory per target:
-
-```bash
-./tool/gn gen out/mac  --check --args='target_cpu="arm64"'
-./tool/gn gen out/mac_x64    --check --args='target_cpu="x64"'
-./tool/gn gen out/linux  --check --args='target_os="linux" target_cpu="x64"'
-./tool/gn gen out/ios --check --args='target_os="ios" target_environment="device" target_cpu="arm64"'
-./tool/gn gen out/ios_sim    --check --args='target_os="ios" target_environment="simulator" target_cpu="arm64"'
-./tool/gn gen out/ios_sim_x64    --check --args='target_os="ios" target_environment="simulator" target_cpu="x64"'
-```
-
-Build with `./tool/ninja -C {BUILD_DIR}`, substituting your output directory.
-Minimum deployment versions: macOS 10.15 (x64), macOS 11.0 (arm64), iOS 15.0.
 
 ## Build Arguments
 
-Pass `--args=` to `./tool/gn gen`; see [build/BUILDCONFIG.gn](build/BUILDCONFIG.gn).
+GN detects the build host. This toolchain requires `host_os="mac"` and
+`host_cpu="x64"`. Pass build arguments to `./tool/gn/gn gen` with `--args=`.
+Defaults and validation are in [build/BUILDCONFIG.gn](build/BUILDCONFIG.gn).
 
-| Argument             | Default    | Effect                                                      |
-| -------------------- | ---------- | ----------------------------------------------------------- |
-| `is_debug`           | `true`     | `false`: ThinLTO and link-time size optimization.             |
-| `is_component_build` | `false`    | `true`: shared component libraries; `false`: static ones.     |
-| `is_asan`            | `false`    | Enable AddressSanitizer (macOS/Linux only).                   |
-| `target_os`          | host       | `mac`, `linux`, or `ios`; Linux is x64 only.                   |
-| `target_cpu`         | host       | `x64` or `arm64`; iOS devices are arm64 only.                  |
-| `target_environment` | `""`       | Required for iOS: `device` or `simulator`.                    |
+| Argument             | Default | Effect |
+| -------------------- | ------- | ------ |
+| `is_debug`           | `true` | Set to `false` for ThinLTO and link-time size optimization. |
+| `is_component_build` | `is_debug` | `true` builds shared component libraries (Debug default). `false` builds static component libraries (Release default). |
+| `is_asan`            | `false` | Enable AddressSanitizer on macOS. |
+| `target_os`          | `host_os` (`"mac"`) | Select `"mac"` or `"ios"`. |
+| `target_environment` | `"simulator"` on iOS, `""` on macOS | On iOS, an explicit value must be `"simulator"` or `"device"`. macOS ignores this argument. |
+| `target_cpu`         | `"arm64"` for iOS devices, otherwise `host_cpu` (`"x64"`) | macOS and iOS Simulator accept `"x64"` or `"arm64"`. iOS devices require `"arm64"`. |
 
 c-ares is always built as a shared library, independently of `is_component_build`.
 Include the c-ares shared library in deployments that use it.
 
 The bundled macOS ASan runtime requires macOS 11.0+, so x64 ASan builds may
 warn about the 10.15 deployment target.
+
+## Cross-compilation
+
+On an x86_64 macOS host, you can cross-compile for macOS (ARM64), iOS devices
+(ARM64), and iOS Simulator (ARM64 or x86_64). The SDKs are in
+`build/sdk/{MacOSX,iPhoneOS,iPhoneSimulator}.sdk/`.
+
+```bash
+./tool/gn/gn gen out/mac --check --args='target_cpu="arm64"'
+./tool/gn/gn gen out/ios --check --args='target_os="ios" target_environment="device"'
+./tool/gn/gn gen out/ios_sim --check --args='target_os="ios" target_environment="simulator" target_cpu="arm64"'
+./tool/gn/gn gen out/ios_sim_x64 --check --args='target_os="ios"'
+```
+
+Build with `./tool/ninja/ninja -C {BUILD_DIR}`, substituting your output directory.
+The minimum deployment versions are macOS 10.15 (x64), macOS 11.0 (arm64),
+and iOS 15.0.
 
 ## Compiler Defaults
 
@@ -96,10 +77,8 @@ Objective-C and Objective-C++ use ARC by default. Targets can disable it with
 `cflags_objc = [ "-fno-objc-arc" ]` for `.m` sources and
 `cflags_objcc = [ "-fno-objc-arc" ]` for `.mm` sources.
 
-C++ links automatically use system libc++ on macOS/iOS and sysroot libstdc++
-on Linux, including mixed C/C++ targets; no per-target standard-library config
-or `libs` entry is needed. Library features depend on the SDK/sysroot; Linux's
-GCC 10 libstdc++ lacks complete C++23 support.
+C++ targets, including mixed C/C++ targets, automatically link the target
+SDK's system libc++. Available library features depend on the SDK.
 
 ## Tests
 
@@ -107,8 +86,8 @@ For native tests, ensure `python3` and `openssl` are on `PATH` for test helpers
 and TLS fixture generation:
 
 ```bash
-./tool/gn gen out --check
-./tool/ninja -C out tests
+./tool/gn/gn gen out --check
+./tool/ninja/ninja -C out tests
 ./out/odin_unittests
 ./out/argcv_unittests
 ```
@@ -155,19 +134,8 @@ Other checks are available when relevant:
 
 ```bash
 ./format.sh        # format project C/C++ files in place
-./tool/gn check out # check header dependencies in an existing build
+./tool/gn/gn check out # check header dependencies in an existing build
 ```
-
-## Layout
-
-- `BUILD.gn`, `.gn`, `build/` — GN configuration, toolchains, `component.gni`.
-- [`thor/`](thor/README.md) — private CA, certificate issuance, and Odin TLS
-  fixtures. `sync_tools.sh` installs `cfssl`; `cfssljson` is installed on Intel
-  Macs only.
-- `{PROJECT}/` — upstream third-party submodules; GN adapters live in
-  `build/secondary/{PROJECT}/BUILD.gn` where needed.
-- `tool/`, `build/sdk/`, `out/` — generated, gitignored tools, SDKs/sysroots,
-  and build artifacts.
 
 ## Adding a Component
 
