@@ -1,0 +1,9 @@
+# ./util/sync_artifacts.sh --store ~/Downloads/artifacts.git artifacts.lock
+# Host	Artifact tag	Install directory
+mac-amd64	gn/mac-amd64/git_revision/81b24e01531ecf0eff12ec9359a555ec3944ec4e	tool/gn
+mac-amd64	ninja/mac-amd64/version/2@1.11.1.chromium.4	tool/ninja
+mac-amd64	clang/mac-amd64/git_revision/07d67299a15ce03b053736e2d31a668ee0576987	tool/clang
+
+linux-amd64	gn/linux-amd64/git_revision/81b24e01531ecf0eff12ec9359a555ec3944ec4e	tool/gn
+linux-amd64	ninja/linux-amd64/version/2@1.11.1.chromium.4	tool/ninja
+linux-amd64	clang/linux-amd64/git_revision/07d67299a15ce03b053736e2d31a668ee0576987	tool/clang
