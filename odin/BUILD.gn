@@ -116,10 +116,6 @@ source_set("odin_cli_server") {
 source_set("odin_event_loop") {
   public = [ "event_loop.h" ]
   sources = [ "event_loop.c" ]
-
-  if (current_os == "linux") {
-    libs = [ "pthread" ]
-  }
 }
 
 source_set("odin_dns_resolver") {
