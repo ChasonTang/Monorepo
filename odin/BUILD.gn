@@ -117,7 +117,7 @@ source_set("odin_event_loop") {
   public = [ "event_loop.h" ]
   sources = [ "event_loop.c" ]
 
-  if (target_os == "linux") {
+  if (current_os == "linux") {
     libs = [ "pthread" ]
   }
 }

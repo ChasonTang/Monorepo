@@ -120,7 +120,7 @@ config("lto") {
   #   ld.lld   (ELF):     --thinlto-cache-dir=<dir>
   # Picked off the toolchain's current_os since the linker is selected by
   # the same -fuse-ld=lld driver invocation that picks the object format.
-  if (current_os == "mac") {
+  if (current_os == "mac" || current_os == "ios") {
     ldflags += [ "-Wl,-cache_path_lto,thinlto-cache" ]
   } else if (current_os == "linux") {
     ldflags += [ "-Wl,--thinlto-cache-dir=thinlto-cache" ]

@@ -16,7 +16,7 @@ declare_args() {
   # Enable debug compiler settings.
   is_debug = true
 
-  # Enable AddressSanitizer on macOS or Linux.
+  # Enable AddressSanitizer for macOS and Linux targets.
   is_asan = false
 
   # Select the iOS SDK ("simulator" or "device").
@@ -79,11 +79,7 @@ if (is_debug) {
   ]
 }
 
-if (is_asan) {
-  # GN also initializes unused toolchains; validate the requested target OS.
-  assert(
-      target_os != "ios",
-      "is_asan=true is not supported for iOS device or simulator builds: the bundled Clang toolchain has no iOS ASan runtimes.")
+if (is_asan && (current_os == "mac" || current_os == "linux")) {
   _native_compiler_configs += [ "//build:asan" ]
 }
 

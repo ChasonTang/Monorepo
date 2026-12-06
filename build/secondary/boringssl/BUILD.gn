@@ -30,7 +30,7 @@ component("crypto") {
 
   public = crypto_headers
 
-  if (target_os == "linux") {
+  if (current_os == "linux") {
     libs = [ "pthread" ]
   }
 }

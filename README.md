@@ -39,7 +39,7 @@ validation are in [build/BUILDCONFIG.gn](build/BUILDCONFIG.gn).
 | -------------------- | ------- | ------ |
 | `is_debug`           | `true` | Set to `false` for ThinLTO and link-time size optimization. |
 | `is_component_build` | `is_debug` | `true` builds shared component libraries (Debug default). `false` builds static component libraries (Release default). |
-| `is_asan`            | `false` | Enable AddressSanitizer for macOS or Linux targets. |
+| `is_asan`            | `false` | Enable AddressSanitizer for macOS and Linux targets. iOS device and simulator targets ignore this setting. |
 | `target_os`          | `host_os` (`"mac"` or `"linux"`) | Select `"mac"` or `"ios"` on either host. Linux x64 hosts also support `"linux"`. |
 | `target_environment` | `"simulator"` on iOS, `""` otherwise | Applies only to iOS. Select `"simulator"` or `"device"`. |
 | `target_cpu`         | `"arm64"` for iOS devices, otherwise `host_cpu` (`"x64"`) | Select an architecture listed for the build host and target platform above. |
@@ -85,9 +85,13 @@ Objective-C and Objective-C++ use ARC by default. Targets can disable it with
 `cflags_objc = [ "-fno-objc-arc" ]` for `.m` sources and
 `cflags_objcc = [ "-fno-objc-arc" ]` for `.mm` sources.
 
-C++ targets, including mixed C/C++ targets, automatically link libc++ from
-the Apple SDK or libstdc++ from the Linux sysroot. Available library features
-depend on the target SDK or sysroot.
+Apple targets use the SDK's `usr/include/c++/v1` headers and link the system
+libc++ with `ld64.lld` and `-dead_strip_dylibs`. On Linux hosts, Apple link
+jobs use the Darwin compiler-rt libraries installed in `tool/darwin-runtime`.
+
+Linux x64 targets use the Bullseye sysroot's GCC 10 headers and libstdc++,
+Clang's compiler-rt builtins, and the sysroot's libgcc_s for unwinding.
+`ld.lld` uses `--as-needed` to omit unused shared-library dependencies.
 
 ## Formatting and Static Analysis
 

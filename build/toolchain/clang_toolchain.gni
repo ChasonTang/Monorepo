@@ -1,0 +1,178 @@
+# Emit compile, archive, and link rules for one Clang target toolchain.
+template("clang_toolchain") {
+  toolchain(target_name) {
+    toolchain_args = invoker.toolchain_args
+    not_needed([ "target_name" ])
+
+    prefix = rebase_path("//tool/clang/bin", root_build_dir)
+    sysroot = rebase_path(invoker.sysroot_path, root_build_dir)
+    target_flags = "--target=" + invoker.target_triple
+    is_apple =
+        toolchain_args.current_os == "mac" || toolchain_args.current_os == "ios"
+
+    if (is_apple) {
+      # Both hosts compile against the Apple SDK's libc++ headers and link
+      # its system libc++ with the Mach-O LLD selected by the target triple.
+      compile_flags = "$target_flags -isysroot \"$sysroot\""
+      cxx_header_flags =
+          "-stdlib=libc++ -nostdinc++ -isystem \"$sysroot/usr/include/c++/v1\""
+      link_flags =
+          "$compile_flags -fuse-ld=lld -stdlib=libc++ -Wl,-dead_strip_dylibs"
+      if (host_os == "linux") {
+        # The Darwin package supplies lib/darwin. Keep Clang's normal
+        # resource directory for builtin headers during compilation.
+        darwin_resources = rebase_path("//tool/darwin-runtime", root_build_dir)
+        link_flags += " -resource-dir \"$darwin_resources\""
+      }
+    } else {
+      # Find both GCC's generic and multiarch C++ headers, libstdc++, and
+      # libgcc_s in the pinned sysroot.
+      target_flags += " --sysroot=\"$sysroot\" --gcc-toolchain=\"$sysroot/usr\""
+      compile_flags = "$target_flags -fPIC"
+      cxx_header_flags = "-stdlib=libstdc++"
+
+      # Use Clang's builtins with the GNU C++ ABI's system unwinder.
+      link_flags = "$target_flags -fuse-ld=lld -stdlib=libstdc++ --rtlib=compiler-rt --unwindlib=libgcc -Wl,--as-needed"
+    }
+
+    cc = "$prefix/clang"
+    cxx = "$prefix/clang++"
+    asm = "$prefix/clang"
+    ar = "$prefix/llvm-ar"
+    ld = "$prefix/clang++"
+    toc_script = rebase_path("//build/toolchain/solink_toc.sh", root_build_dir)
+
+    # Keep the source extension so foo.c and foo.cc can share a target.
+    object_file =
+        "{{source_out_dir}}/{{target_output_name}}.{{source_file_part}}.o"
+
+    tool("cc") {
+      depfile = "{{output}}.d"
+      command = "$cc $compile_flags -MMD -MF $depfile {{defines}} {{include_dirs}} {{cflags}} {{cflags_c}} -c {{source}} -o {{output}}"
+      depsformat = "gcc"
+      outputs = [ object_file ]
+    }
+
+    tool("cxx") {
+      depfile = "{{output}}.d"
+      command = "$cxx $compile_flags $cxx_header_flags -MMD -MF $depfile {{defines}} {{include_dirs}} {{cflags}} {{cflags_cc}} -c {{source}} -o {{output}}"
+      depsformat = "gcc"
+      outputs = [ object_file ]
+    }
+
+    tool("asm") {
+      depfile = "{{output}}.d"
+      command = "$asm $compile_flags -MMD -MF $depfile {{defines}} {{include_dirs}} {{asmflags}} -c {{source}} -o {{output}}"
+      depsformat = "gcc"
+      outputs = [ object_file ]
+    }
+
+    tool("alink") {
+      rspfile = "{{output}}.rsp"
+
+      # Recreate the archive so removed inputs cannot leave stale members.
+      command = "rm -f {{output}} && $ar rcs {{output}} @$rspfile"
+      rspfile_content = "{{inputs}}"
+      default_output_dir = "{{target_out_dir}}"
+      outputs = [ "{{output_dir}}/{{target_output_name}}{{output_extension}}" ]
+      default_output_extension = ".a"
+      output_prefix = "lib"
+    }
+
+    tool("stamp") {
+      command = "touch {{output}}"
+    }
+
+    tool("copy") {
+      command = "cp -af {{source}} {{output}}"
+    }
+
+    tool("solink") {
+      default_output_dir = "{{root_out_dir}}"
+      sofile = "{{output_dir}}/{{target_output_name}}{{output_extension}}"
+      tocfile = "$sofile.TOC"
+      rspfile = "$sofile.rsp"
+      depfile = "$tocfile.d"
+      rspfile_content = "{{inputs}} {{solibs}} {{libs}}"
+
+      if (is_apple) {
+        # Consumers resolve the install name via rpath. @loader_path lets a
+        # dylib find sibling dylibs regardless of which executable loaded it.
+        shared_flags = "-Wl,-install_name,@rpath/{{target_output_name}}{{output_extension}} -Wl,-rpath,@loader_path"
+        default_output_extension = ".dylib"
+        toc_format = "macho"
+        rspfile_content += " {{frameworks}}"
+      } else {
+        # DT_SONAME avoids embedding the build path in consumers. $ORIGIN
+        # locates sibling shared objects at runtime, like @loader_path above.
+        shared_flags = "-Wl,-soname,{{target_output_name}}{{output_extension}} -Wl,-rpath,\\\$ORIGIN"
+        default_output_extension = ".so"
+        toc_format = "elf"
+      }
+
+      command = "$ld $link_flags -shared $shared_flags {{ldflags}} -o \"$sofile\" \"@$rspfile\" && \"$toc_script\" --format=$toc_format --tool-dir=\"$prefix\" --library=\"$sofile\" --toc=\"$tocfile\" --depfile=\"$depfile\""
+      description = "SOLINK $sofile"
+      output_prefix = "lib"
+      outputs = [
+        sofile,
+        tocfile,
+      ]
+
+      # Chromium's solink pattern: link against the library, but use its TOC
+      # for dependency tracking. The script only writes changed interfaces;
+      # restat lets Ninja cancel downstream links when that mtime is unchanged.
+      link_output = sofile
+      depend_output = tocfile
+      runtime_outputs = [ sofile ]
+      restat = true
+    }
+
+    if (is_apple) {
+      # ObjC is a superset of C and ObjC++ a superset of C++, so the C / C++
+      # flag streams are inherited too — a config that sets cflags_cc (e.g.
+      # //build:compiler_defaults) takes effect on .mm sources
+      # without having to also set cflags_objcc. This matches the convention
+      # in Chromium / Flutter engine's mac toolchains.
+      #
+      # Enable ARC before the per-target flag streams so targets can opt out
+      # with -fno-objc-arc in cflags_objc / cflags_objcc.
+      tool("objc") {
+        depfile = "{{output}}.d"
+        command = "$cc $compile_flags -fobjc-arc -MMD -MF $depfile {{defines}} {{include_dirs}} {{cflags}} {{cflags_c}} {{cflags_objc}} -c {{source}} -o {{output}}"
+        depsformat = "gcc"
+        outputs = [ object_file ]
+      }
+
+      tool("objcxx") {
+        depfile = "{{output}}.d"
+        command = "$cxx $compile_flags $cxx_header_flags -fobjc-arc -MMD -MF $depfile {{defines}} {{include_dirs}} {{cflags}} {{cflags_cc}} {{cflags_objcc}} -c {{source}} -o {{output}}"
+        depsformat = "gcc"
+        outputs = [ object_file ]
+      }
+
+      tool("link") {
+        # Keep executables at the root by default and honor target output_dir.
+        default_output_dir = "{{root_out_dir}}"
+        outfile = "{{output_dir}}/{{target_output_name}}{{output_extension}}"
+        rspfile = "$outfile.rsp"
+
+        # -rpath @executable_path lets the binary resolve sibling dylibs
+        # whose install names start with @rpath/.
+        command = "$ld $link_flags -Wl,-rpath,@executable_path {{ldflags}} -o $outfile @$rspfile {{solibs}} {{libs}} {{frameworks}}"
+        rspfile_content = "{{inputs}}"
+        outputs = [ outfile ]
+      }
+    } else {
+      tool("link") {
+        default_output_dir = "{{root_out_dir}}"
+        outfile = "{{output_dir}}/{{target_output_name}}{{output_extension}}"
+        rspfile = "$outfile.rsp"
+
+        # -Wl,-rpath,$ORIGIN ↔ -Wl,-rpath,@executable_path on macOS.
+        command = "$ld $link_flags -Wl,-rpath,\\\$ORIGIN {{ldflags}} -o $outfile @$rspfile {{solibs}} {{libs}}"
+        rspfile_content = "{{inputs}}"
+        outputs = [ outfile ]
+      }
+    }
+  }
+}

@@ -1,268 +1,17 @@
-# Toolchain definitions
+import("clang_toolchain.gni")
 
-# Shared clang toolchain template covering every supported platform family:
-#
-#   - Apple Mach-O (mac, ios device, ios simulator) — is_apple=true:
-#     ObjC/ObjC++ tools are defined, ld64.lld is driven with @rpath /
-#     @loader_path / @executable_path install names, libc++ comes from the
-#     target SDK / system, no -fPIC needed (Mach-O is PIC by construction).
-#
-#   - ELF (linux) — is_apple=false:
-#     no ObjC tools, ld.lld is driven with DT_SONAME / $ORIGIN, libstdc++ /
-#     libgcc unwinder come from the sysroot, -fPIC is required for shared objects.
-#
-# Invoker variables:
-#   is_apple             — selects family (Mach-O vs ELF) per above.
-#   sysroot_path         — //-prefixed GN path to the sysroot directory.
-#   target_triple        — full --target= string. Use this when the toolchain
-#                          serves a single CPU (e.g. linux x64, ios device
-#                          arm64).
-#   target_triple_x64,
-#   target_triple_arm64  — alternative to target_triple, used when one
-#                          toolchain serves both x64 and arm64 (e.g. mac,
-#                          ios simulator). The template picks by current_cpu
-#                          at toolchain-evaluation time, which lets the same
-#                          definition serve both the default toolchain
-#                          (current_cpu defaults from target_cpu in
-#                          BUILDCONFIG) and any secondary references
-#                          (current_cpu set via toolchain_args).
-#   toolchain_args       — forwarded to the toolchain() block. Must set
-#                          current_os, and (for dual-CPU toolchains)
-#                          current_cpu = target_cpu so secondary references
-#                          don't silently fall back to host_cpu.
-template("clang_toolchain") {
-  toolchain(target_name) {
-    forward_variables_from(invoker,
-                           [
-                             "is_apple",
-                             "sysroot_path",
-                             "toolchain_args",
-                           ])
-    not_needed([ "target_name" ])
-
-    prefix = rebase_path("//tool/clang/bin", root_build_dir)
-    sysroot = rebase_path(sysroot_path, root_build_dir)
-
-    # --target= tells clang which backend / Mach-O slice / ELF machine to
-    # emit, and tells the lld driver which slice to pull from any universal
-    # archive (libc++.a / libclang_rt.*.a / *.tbd) the SDK and toolchain ship.
-    # Dual-CPU toolchains pass both target_triple_x64 and target_triple_arm64
-    # but only the one matching current_cpu is read; the other would trip
-    # GN's strict unused-invoker-variable check. not_needed() acknowledges
-    # the dead branch on each path explicitly so the check stays in force
-    # for any future variable that is genuinely forgotten.
-    if (defined(invoker.target_triple)) {
-      target_triple = invoker.target_triple
-      not_needed(invoker,
-                 [
-                   "target_triple_x64",
-                   "target_triple_arm64",
-                 ])
-    } else if (current_cpu == "x64") {
-      target_triple = invoker.target_triple_x64
-      not_needed(invoker, [ "target_triple_arm64" ])
-    } else {
-      target_triple = invoker.target_triple_arm64
-      not_needed(invoker, [ "target_triple_x64" ])
-    }
-
-    if (is_apple) {
-      # -isysroot is needed by both the frontend (header search) and the
-      # linker (-syslibroot), so it lives in the shared compile_flags.
-      # --target= must be in both compile and link flags so the driver picks
-      # the right backend and passes -arch + -platform_version to ld64.lld.
-      compile_flags = "--target=$target_triple -isysroot $sysroot"
-      cxx_header_flags =
-          "-stdlib=libc++ -nostdinc++ -isystem $sysroot/usr/include/c++/v1"
-
-      # -fuse-ld=lld picks tool/clang/bin/ld64.lld instead of /usr/bin/ld
-      # (Xcode's ld64), so the link is fully hermetic and faster.
-      # Select the SDK's system libc++ for every link. -dead_strip_dylibs
-      # omits unused dynamic libraries, including libc++ for pure C targets.
-      link_flags =
-          "$compile_flags -fuse-ld=lld -stdlib=libc++ -Wl,-dead_strip_dylibs"
-    } else {
-      # -fPIC is required for code that ends up in a .so. Mach-O is PIC by
-      # construction so the Apple toolchains don't need this; ELF defaults
-      # to absolute addressing and ld.lld rejects R_X86_64_PC32 against
-      # globals when producing a shared object. Applied uniformly because
-      # component() can produce a shared_library or a static_library that
-      # may be linked into a .so — both need PIC.
-      compile_flags = "--target=$target_triple --sysroot=$sysroot -fPIC"
-
-      # Let Clang discover GCC's generic, multiarch and backward headers in
-      # the sysroot, rather than using the toolchain's bundled libc++ headers.
-      cxx_header_flags = "-stdlib=libstdc++"
-
-      # -fuse-ld=lld is required, not optional: the bundled Fuchsia clang
-      # has CLANG_DEFAULT_LINKER unset, so without it the driver would
-      # invoke /usr/bin/ld (ld64 on a macOS host) and refuse the ELF
-      # objects.
-      #
-      # Select sysroot libstdc++ at link time too: this Fuchsia Clang
-      # otherwise defaults to its bundled libc++. Use the matching libgcc
-      # unwinder instead of the driver's bundled static libunwind.
-      # This pinned Fuchsia Clang defaults to compiler-rt builtins; leave
-      # -rtlib unset. clang++ still selects platform math and sanitizer libs.
-      # --as-needed omits unused shared-library dependencies from DT_NEEDED,
-      # including libstdc++ and libm when their symbols are not needed.
-      link_flags = "$compile_flags -fuse-ld=lld -stdlib=libstdc++ -unwindlib=libgcc -Wl,--as-needed"
-    }
-
-    cc = "$prefix/clang"
-    cxx = "$prefix/clang++"
-    asm = "$prefix/clang"
-    ar = "$prefix/llvm-ar"
-    ld = "$prefix/clang++"
-    toc_script = rebase_path("//build/toolchain/solink_toc.sh", root_build_dir)
-
-    tool("cc") {
-      depfile = "{{output}}.d"
-      command = "$cc $compile_flags -MMD -MF $depfile {{defines}} {{include_dirs}} {{cflags}} {{cflags_c}} -c {{source}} -o {{output}}"
-      depsformat = "gcc"
-      outputs =
-          [ "{{source_out_dir}}/{{target_output_name}}.{{source_name_part}}.o" ]
-    }
-
-    tool("cxx") {
-      depfile = "{{output}}.d"
-      command = "$cxx $compile_flags $cxx_header_flags -MMD -MF $depfile {{defines}} {{include_dirs}} {{cflags}} {{cflags_cc}} -c {{source}} -o {{output}}"
-      depsformat = "gcc"
-      outputs =
-          [ "{{source_out_dir}}/{{target_output_name}}.{{source_name_part}}.o" ]
-    }
-
-    tool("asm") {
-      depfile = "{{output}}.d"
-      command = "$asm $compile_flags -MMD -MF $depfile {{defines}} {{include_dirs}} {{asmflags}} -c {{source}} -o {{output}}"
-      depsformat = "gcc"
-      outputs =
-          [ "{{source_out_dir}}/{{target_output_name}}.{{source_name_part}}.o" ]
-    }
-
-    tool("alink") {
-      rspfile = "{{output}}.rsp"
-
-      # Recreate the archive so removed inputs cannot leave stale members.
-      command = "rm -f {{output}} && $ar rcs {{output}} @$rspfile"
-      rspfile_content = "{{inputs}}"
-      outputs =
-          [ "{{target_out_dir}}/{{target_output_name}}{{output_extension}}" ]
-      default_output_extension = ".a"
-      output_prefix = "lib"
-    }
-
-    tool("stamp") {
-      command = "touch {{output}}"
-    }
-
-    tool("copy") {
-      command = "cp -af {{source}} {{output}}"
-    }
-
-    tool("solink") {
-      sofile = "{{root_out_dir}}/{{target_output_name}}{{output_extension}}"
-      tocfile = "$sofile.TOC"
-      rspfile = "$sofile.rsp"
-      depfile = "$tocfile.d"
-      rspfile_content = "{{inputs}} {{solibs}} {{libs}}"
-
-      if (is_apple) {
-        # Consumers resolve the install name via rpath. @loader_path lets a
-        # dylib find sibling dylibs regardless of which executable loaded it.
-        shared_flags = "-Wl,-install_name,@rpath/{{target_output_name}}{{output_extension}} -Wl,-rpath,@loader_path"
-        default_output_extension = ".dylib"
-        toc_format = "macho"
-        rspfile_content += " {{frameworks}}"
-      } else {
-        # DT_SONAME avoids embedding the build path in consumers. $ORIGIN
-        # locates sibling shared objects at runtime, like @loader_path above.
-        shared_flags = "-Wl,-soname,{{target_output_name}}{{output_extension}} -Wl,-rpath,\\\$ORIGIN"
-        default_output_extension = ".so"
-        toc_format = "elf"
-      }
-
-      command = "$ld $link_flags -shared $shared_flags {{ldflags}} -o \"$sofile\" \"@$rspfile\" && \"$toc_script\" --format=$toc_format --tool-dir=\"$prefix\" --library=\"$sofile\" --toc=\"$tocfile\" --depfile=\"$depfile\""
-      description = "SOLINK $sofile"
-      output_prefix = "lib"
-      outputs = [
-        sofile,
-        tocfile,
-      ]
-
-      # Chromium's solink pattern: link against the library, but use its TOC
-      # for dependency tracking. The script only writes changed interfaces;
-      # restat lets Ninja cancel downstream links when that mtime is unchanged.
-      link_output = sofile
-      depend_output = tocfile
-      runtime_outputs = [ sofile ]
-      restat = true
-    }
-
-    if (is_apple) {
-      # ObjC is a superset of C and ObjC++ a superset of C++, so the C / C++
-      # flag streams are inherited too — a config that sets cflags_cc (e.g.
-      # //build:compiler_defaults) takes effect on .mm sources
-      # without having to also set cflags_objcc. This matches the convention
-      # in Chromium / Flutter engine's mac toolchains.
-      #
-      # Enable ARC before the per-target flag streams so targets can opt out
-      # with -fno-objc-arc in cflags_objc / cflags_objcc.
-      tool("objc") {
-        depfile = "{{output}}.d"
-        command = "$cc $compile_flags -fobjc-arc -MMD -MF $depfile {{defines}} {{include_dirs}} {{cflags}} {{cflags_c}} {{cflags_objc}} -c {{source}} -o {{output}}"
-        depsformat = "gcc"
-        outputs = [
-          "{{source_out_dir}}/{{target_output_name}}.{{source_name_part}}.o",
-        ]
-      }
-
-      tool("objcxx") {
-        depfile = "{{output}}.d"
-        command = "$cxx $compile_flags $cxx_header_flags -fobjc-arc -MMD -MF $depfile {{defines}} {{include_dirs}} {{cflags}} {{cflags_cc}} {{cflags_objcc}} -c {{source}} -o {{output}}"
-        depsformat = "gcc"
-        outputs = [
-          "{{source_out_dir}}/{{target_output_name}}.{{source_name_part}}.o",
-        ]
-      }
-
-      tool("link") {
-        # Keep executables at the root by default and honor target output_dir.
-        default_output_dir = "{{root_out_dir}}"
-        outfile = "{{output_dir}}/{{target_output_name}}{{output_extension}}"
-        rspfile = "$outfile.rsp"
-
-        # -rpath @executable_path lets the binary resolve sibling dylibs
-        # whose install names start with @rpath/.
-        command = "$ld $link_flags -Wl,-rpath,@executable_path {{ldflags}} -o $outfile @$rspfile {{solibs}} {{libs}} {{frameworks}}"
-        rspfile_content = "{{inputs}}"
-        outputs = [ outfile ]
-      }
-    } else {
-      tool("link") {
-        default_output_dir = "{{root_out_dir}}"
-        outfile = "{{output_dir}}/{{target_output_name}}{{output_extension}}"
-        rspfile = "$outfile.rsp"
-
-        # -Wl,-rpath,$ORIGIN ↔ -Wl,-rpath,@executable_path on macOS.
-        command = "$ld $link_flags -Wl,-rpath,\\\$ORIGIN {{ldflags}} -o $outfile @$rspfile {{solibs}} {{libs}}"
-        rspfile_content = "{{inputs}}"
-        outputs = [ outfile ]
-      }
-    }
-  }
+# macOS and iOS Simulator follow the requested CPU, including when used as
+# secondary toolchains. The triples also set the minimum deployment version.
+if (target_cpu == "x64") {
+  _mac_triple = "x86_64-apple-macos10.15"
+  _ios_sim_triple = "x86_64-apple-ios15.0-simulator"
+} else {
+  _mac_triple = "arm64-apple-macos11.0"
+  _ios_sim_triple = "arm64-apple-ios15.0-simulator"
 }
 
-# macOS: one toolchain serves both x64 and arm64 — current_cpu drives the
-# triple. toolchain_args must set current_cpu = target_cpu so any secondary
-# reference to //build/toolchain:clang gets target-arch binaries, not
-# host-arch (which would silently link into a target-arch dylib).
 clang_toolchain("clang") {
-  is_apple = true
-
-  # Pin the deployment floors previously selected implicitly by the driver.
-  target_triple_x64 = "x86_64-apple-macos10.15"
-  target_triple_arm64 = "arm64-apple-macos11.0"
+  target_triple = _mac_triple
   sysroot_path = "//build/sdk/MacOSX.sdk"
   toolchain_args = {
     current_os = "mac"
@@ -270,21 +19,16 @@ clang_toolchain("clang") {
   }
 }
 
-# Linux x86_64.
-clang_toolchain("clang_linux_x64") {
-  is_apple = false
-  target_triple = "x86_64-unknown-linux-gnu"
-  sysroot_path = "//build/sdk/linux-amd64-sysroot"
+clang_toolchain("clang_ios_sim") {
+  target_triple = _ios_sim_triple
+  sysroot_path = "//build/sdk/iPhoneSimulator.sdk"
   toolchain_args = {
-    current_os = "linux"
-    current_cpu = "x64"
+    current_os = "ios"
+    current_cpu = target_cpu
   }
 }
 
-# iOS device: arm64-only. Min deployment ios15.0 is encoded in the triple
-# (LLVM ≥11 prefers triple-embedded versions over -mios-version-min flags).
 clang_toolchain("clang_ios_device") {
-  is_apple = true
   target_triple = "arm64-apple-ios15.0"
   sysroot_path = "//build/sdk/iPhoneOS.sdk"
   toolchain_args = {
@@ -293,17 +37,13 @@ clang_toolchain("clang_ios_device") {
   }
 }
 
-# iOS simulator: arm64 (Apple Silicon hosts) or x64 (Intel hosts). One
-# toolchain serves both arches — current_cpu drives the triple, mirroring
-# the macOS pattern. The "-simulator" environment suffix is what makes the
-# driver pick libclang_rt.iossim.a instead of libclang_rt.ios.a.
-clang_toolchain("clang_ios_sim") {
-  is_apple = true
-  target_triple_x64 = "x86_64-apple-ios15.0-simulator"
-  target_triple_arm64 = "arm64-apple-ios15.0-simulator"
-  sysroot_path = "//build/sdk/iPhoneSimulator.sdk"
-  toolchain_args = {
-    current_os = "ios"
-    current_cpu = target_cpu
+if (host_os == "linux") {
+  clang_toolchain("clang_linux_x64") {
+    target_triple = "x86_64-unknown-linux-gnu"
+    sysroot_path = "//build/sdk/linux-amd64-sysroot"
+    toolchain_args = {
+      current_os = "linux"
+      current_cpu = "x64"
+    }
   }
 }
