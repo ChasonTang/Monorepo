@@ -218,7 +218,7 @@ executable("odin_unittests") {
     ":odin_xqc_udp_testing_config",
   ]
 
-  if (target_os == "linux") {
+  if (current_os == "linux") {
     defines = [ "_GNU_SOURCE" ]
     configs += [ "//build:visibility_default" ]
   }

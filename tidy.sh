@@ -46,8 +46,8 @@ if [ "${1:-}" = --staged ]; then
     [ ! -s "$TIDY_WORK/configs" ] || CONFIG_CHANGED=true
 fi
 
-GN="$REPO_ROOT/tool/gn"
-NINJA="$REPO_ROOT/tool/ninja"
+GN="$REPO_ROOT/tool/gn/gn"
+NINJA="$REPO_ROOT/tool/ninja/ninja"
 JQ="$REPO_ROOT/tool/jq"
 CLANG_TIDY="$REPO_ROOT/tool/clang/bin/clang-tidy"
 RUNNER="$REPO_ROOT/tool/clang/bin/run-clang-tidy"
@@ -56,7 +56,7 @@ if "$STAGED"; then
     REQUIRED+=("$NINJA" "$JQ")
 fi
 for tool in "${REQUIRED[@]}"; do
-    [ -x "$tool" ] || fail "$tool is not executable; run ./sync_tools.sh first"
+    [ -f "$tool" ] && [ -x "$tool" ] || fail "$tool is not executable; see the tool setup in README.md"
 done
 
 BUILD_DIR="${BUILD_DIR:-out}"

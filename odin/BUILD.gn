@@ -283,7 +283,7 @@ executable("odin_main") {
 
   deps = [ ":odin" ]
 
-  if (target_os == "linux") {
+  if (current_os == "linux") {
     configs += [ "//build:visibility_default" ]
   }
 }

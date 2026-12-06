@@ -13,9 +13,9 @@ group("default") {
 
   # ipsw parses dyld_shared_cache via <mach-o/loader.h>; Darwin-only by
   # construction.
-  if (target_os == "mac") {
+  if (current_os == "mac") {
     deps += [ "//ipsw" ]
-    if (target_cpu == "x64") {
+    if (current_cpu == "x64") {
       deps += [ "//catalina" ]
     }
   }
