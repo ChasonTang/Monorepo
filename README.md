@@ -89,21 +89,6 @@ C++ targets, including mixed C/C++ targets, automatically link libc++ from
 the Apple SDK or libstdc++ from the Linux sysroot. Available library features
 depend on the target SDK or sysroot.
 
-## Tests
-
-For native tests, ensure `python3` and `openssl` are on `PATH` for test helpers
-and TLS fixture generation:
-
-```bash
-./tool/gn/gn gen out --check
-./tool/ninja/ninja -C out tests
-./out/odin_unittests
-./out/argcv_unittests
-```
-
-The `tests` target also builds Odin's CLI artifacts and generates TLS fixtures
-under `out/gen/thor/odin_test_certs/`.
-
 ## Formatting and Static Analysis
 
 These checks cover `argcv/`, `odin/`, `ipsw/`, and `catalina/`, using bundled
