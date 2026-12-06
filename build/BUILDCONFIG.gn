@@ -1,12 +1,11 @@
-assert(
-    host_os == "mac" && host_cpu == "x64",
-    "Builds require host_os=\"mac\" and host_cpu=\"x64\" (got $host_os/$host_cpu)")
+assert((host_os == "mac" || host_os == "linux") && host_cpu == "x64",
+       "Builds require an x64 macOS or Linux host (got $host_os/$host_cpu)")
 
 if (target_os == "") {
   target_os = host_os
 }
-assert(target_os == "mac" || target_os == "ios",
-       "target_os must be \"mac\" or \"ios\" (got \"$target_os\")")
+assert(target_os == "mac" || target_os == "ios" || target_os == "linux",
+       "target_os must be \"mac\", \"ios\", or \"linux\" (got \"$target_os\")")
 
 _default_target_environment = ""
 if (target_os == "ios") {
@@ -17,10 +16,10 @@ declare_args() {
   # Enable debug compiler settings.
   is_debug = true
 
-  # Enable AddressSanitizer on macOS.
+  # Enable AddressSanitizer on macOS or Linux.
   is_asan = false
 
-  # Select the iOS SDK ("simulator" or "device"). Ignored for macOS.
+  # Select the iOS SDK ("simulator" or "device").
   target_environment = _default_target_environment
 }
 
@@ -29,12 +28,23 @@ declare_args() {
   is_component_build = is_debug
 }
 
+if (target_cpu == "") {
+  if (target_os == "ios" && target_environment == "device") {
+    target_cpu = "arm64"
+  } else {
+    target_cpu = host_cpu
+  }
+}
+
 if (target_os == "mac") {
   set_default_toolchain("//build/toolchain:clang")
+} else if (target_os == "linux") {
+  assert(host_os == "linux",
+         "Linux targets require a Linux x64 host (got $host_os/$host_cpu)")
+  assert(target_cpu == "x64",
+         "Linux targets require target_cpu=\"x64\" (got \"$target_cpu\")")
+  set_default_toolchain("//build/toolchain:clang_linux_x64")
 } else if (target_environment == "device") {
-  if (target_cpu == "") {
-    target_cpu = "arm64"
-  }
   assert(target_cpu == "arm64",
          "iOS device builds require target_cpu=\"arm64\" (got \"$target_cpu\")")
   set_default_toolchain("//build/toolchain:clang_ios_device")
@@ -45,9 +55,6 @@ if (target_os == "mac") {
   set_default_toolchain("//build/toolchain:clang_ios_sim")
 }
 
-if (target_cpu == "") {
-  target_cpu = host_cpu
-}
 assert(target_cpu == "x64" || target_cpu == "arm64",
        "target_cpu must be \"x64\" or \"arm64\" (got \"$target_cpu\")")
 

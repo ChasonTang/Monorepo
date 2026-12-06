@@ -1,7 +1,8 @@
 ## Requirements
 
-- GN builds require **x86_64 macOS** and the Command Line Tools for Xcode
-  (`xcode-select --install`). Full Xcode is recommended for development.
+- GN builds require an **x86_64 macOS or Linux** host. On macOS, install the
+  Command Line Tools for Xcode (`xcode-select --install`). Full Xcode is
+  recommended for macOS development.
 - The artifact scripts on **Linux** require `git`, `curl`, `ca-certificates`,
   `unzip`, and `xz`.
 
@@ -23,18 +24,25 @@ git submodule update --init --recursive
 
 ## Build Arguments
 
-GN detects the build host. This toolchain requires `host_os="mac"` and
-`host_cpu="x64"`. Pass build arguments to `./tool/gn/gn gen` with `--args=`.
-Defaults and validation are in [build/BUILDCONFIG.gn](build/BUILDCONFIG.gn).
+GN detects the build host. The target matrix covers `host_os="mac"` and
+`host_os="linux"`, both with `host_cpu="x64"`.
+
+| Build host | macOS | iOS Simulator | iOS device | Linux | Total targets |
+| ---------- | ----- | ------------- | ---------- | ----- | ------------- |
+| macOS x64 | x64, arm64 | x64, arm64 | arm64 | — | 5 |
+| Linux x64 | x64, arm64 | x64, arm64 | arm64 | x64 | 6 |
+
+Pass build arguments to `./tool/gn/gn gen` with `--args=`. Defaults and
+validation are in [build/BUILDCONFIG.gn](build/BUILDCONFIG.gn).
 
 | Argument             | Default | Effect |
 | -------------------- | ------- | ------ |
 | `is_debug`           | `true` | Set to `false` for ThinLTO and link-time size optimization. |
 | `is_component_build` | `is_debug` | `true` builds shared component libraries (Debug default). `false` builds static component libraries (Release default). |
-| `is_asan`            | `false` | Enable AddressSanitizer on macOS. |
-| `target_os`          | `host_os` (`"mac"`) | Select `"mac"` or `"ios"`. |
-| `target_environment` | `"simulator"` on iOS, `""` on macOS | On iOS, an explicit value must be `"simulator"` or `"device"`. macOS ignores this argument. |
-| `target_cpu`         | `"arm64"` for iOS devices, otherwise `host_cpu` (`"x64"`) | macOS and iOS Simulator accept `"x64"` or `"arm64"`. iOS devices require `"arm64"`. |
+| `is_asan`            | `false` | Enable AddressSanitizer for macOS or Linux targets. |
+| `target_os`          | `host_os` (`"mac"` or `"linux"`) | Select `"mac"` or `"ios"` on either host. Linux x64 hosts also support `"linux"`. |
+| `target_environment` | `"simulator"` on iOS, `""` otherwise | Applies only to iOS. Select `"simulator"` or `"device"`. |
+| `target_cpu`         | `"arm64"` for iOS devices, otherwise `host_cpu` (`"x64"`) | Select an architecture listed for the build host and target platform above. |
 
 c-ares is always built as a shared library, independently of `is_component_build`.
 Include the c-ares shared library in deployments that use it.
@@ -44,12 +52,12 @@ warn about the 10.15 deployment target.
 
 ## Cross-compilation
 
-On an x86_64 macOS host, you can cross-compile for macOS (ARM64), iOS devices
-(ARM64), and iOS Simulator (ARM64 or x86_64). The SDKs are in
+Both x86_64 hosts can target macOS (x86_64 or ARM64), iOS devices (ARM64),
+and iOS Simulator (x86_64 or ARM64). The Apple SDKs are in
 `build/sdk/{MacOSX,iPhoneOS,iPhoneSimulator}.sdk/`.
 
 ```bash
-./tool/gn/gn gen out/mac --check --args='target_cpu="arm64"'
+./tool/gn/gn gen out/mac --check --args='target_os="mac" target_cpu="arm64"'
 ./tool/gn/gn gen out/ios --check --args='target_os="ios" target_environment="device"'
 ./tool/gn/gn gen out/ios_sim --check --args='target_os="ios" target_environment="simulator" target_cpu="arm64"'
 ./tool/gn/gn gen out/ios_sim_x64 --check --args='target_os="ios"'
@@ -77,8 +85,9 @@ Objective-C and Objective-C++ use ARC by default. Targets can disable it with
 `cflags_objc = [ "-fno-objc-arc" ]` for `.m` sources and
 `cflags_objcc = [ "-fno-objc-arc" ]` for `.mm` sources.
 
-C++ targets, including mixed C/C++ targets, automatically link the target
-SDK's system libc++. Available library features depend on the SDK.
+C++ targets, including mixed C/C++ targets, automatically link libc++ from
+the Apple SDK or libstdc++ from the Linux sysroot. Available library features
+depend on the target SDK or sysroot.
 
 ## Tests
 
