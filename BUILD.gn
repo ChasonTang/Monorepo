@@ -5,6 +5,7 @@ group("default") {
     "//argcv",
     "//boringssl:ssl",
     "//c-ares:cares",
+    "//ghidra",
     "//icu:icuio",
     "//ngtcp2",
     "//odin:odin_cli_artifacts",
@@ -19,10 +20,6 @@ group("default") {
       deps += [ "//catalina" ]
     }
   }
-}
-
-group("ghidra_natives") {
-  deps = [ "//ghidra" ]
 }
 
 # testonly so this group can pull in test executables (which depend on the

@@ -1,4 +1,4 @@
-# Upgrade third-party libraries
+# Third-party module upgrades
 
 Run these commands from the repository root with the tools and SDKs from
 [Quick Start](../README.md#quick-start).
