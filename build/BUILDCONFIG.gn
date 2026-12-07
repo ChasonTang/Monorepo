@@ -39,8 +39,6 @@ if (target_cpu == "") {
 if (target_os == "mac") {
   set_default_toolchain("//build/toolchain:clang")
 } else if (target_os == "linux") {
-  assert(host_os == "linux",
-         "Linux targets require a Linux x64 host (got $host_os/$host_cpu)")
   assert(target_cpu == "x64",
          "Linux targets require target_cpu=\"x64\" (got \"$target_cpu\")")
   set_default_toolchain("//build/toolchain:clang_linux_x64")

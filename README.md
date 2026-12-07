@@ -62,25 +62,17 @@ diskutil apfs deleteVolume SDK_VOLUME_UUID
 
 ## Build Arguments
 
-GN detects the build host. The target matrix covers `host_os="mac"` and
-`host_os="linux"`, both with `host_cpu="x64"`.
-
-| Build host | macOS | iOS Simulator | iOS device | Linux | Total targets |
-| ---------- | ----- | ------------- | ---------- | ----- | ------------- |
-| macOS x64 | x64, arm64 | x64, arm64 | arm64 | — | 5 |
-| Linux x64 | x64, arm64 | x64, arm64 | arm64 | x64 | 6 |
-
-Pass build arguments to `./tool/gn/gn gen` with `--args=`. Defaults and
-validation are in [build/BUILDCONFIG.gn](build/BUILDCONFIG.gn).
+GN detects the host OS and CPU. Pass overrides to `./tool/gn/gn gen` with
+`--args=`. Defaults and validation are in [build/BUILDCONFIG.gn](build/BUILDCONFIG.gn).
 
 | Argument             | Default | Effect |
 | -------------------- | ------- | ------ |
 | `is_debug`           | `true` | Set to `false` for ThinLTO and link-time size optimization. |
 | `is_component_build` | `is_debug` | `true` builds shared component libraries (Debug default). `false` builds static component libraries (Release default). |
 | `is_asan`            | `false` | Enable AddressSanitizer for macOS and Linux targets. iOS device and simulator targets ignore this setting. |
-| `target_os`          | `host_os` (`"mac"` or `"linux"`) | Select `"mac"` or `"ios"` on either host. Linux x64 hosts also support `"linux"`. |
-| `target_environment` | `"simulator"` on iOS, `""` otherwise | Applies only to iOS. Select `"simulator"` or `"device"`. |
-| `target_cpu`         | `"arm64"` for iOS devices, otherwise `host_cpu` (`"x64"`) | Select an architecture listed for the build host and target platform above. |
+| `target_os`          | `host_os` | Select `"mac"`, `"ios"`, or `"linux"`. |
+| `target_environment` | `"simulator"` on iOS, `""` otherwise | Select `"simulator"` or `"device"` for iOS. |
+| `target_cpu`         | `"arm64"` for iOS devices, otherwise `host_cpu` (`"x64"`) | See [Cross-compilation](#cross-compilation) for supported architectures by target. |
 
 c-ares is always built as a shared library, independently of `is_component_build`.
 Include the c-ares shared library in deployments that use it.
@@ -90,20 +82,27 @@ warn about the 10.15 deployment target.
 
 ## Cross-compilation
 
-Both x86_64 hosts can target macOS (x86_64 or ARM64), iOS devices (ARM64),
-and iOS Simulator (x86_64 or ARM64). The Apple SDKs are in
-`build/sdk/{MacOSX,iPhoneOS,iPhoneSimulator}.sdk/`.
+The same six targets are available on x86_64 macOS and Linux.
 
-```bash
-./tool/gn/gn gen out/mac --check --args='target_os="mac" target_cpu="arm64"'
-./tool/gn/gn gen out/ios --check --args='target_os="ios" target_environment="device"'
-./tool/gn/gn gen out/ios_sim --check --args='target_os="ios" target_environment="simulator" target_cpu="arm64"'
-./tool/gn/gn gen out/ios_sim_x64 --check --args='target_os="ios"'
+| Target | GN `--args` value |
+| --- | --- |
+| macOS x64 | `target_os="mac"` |
+| macOS arm64 | `target_os="mac" target_cpu="arm64"` |
+| iOS Simulator x64 | `target_os="ios"` |
+| iOS Simulator arm64 | `target_os="ios" target_cpu="arm64"` |
+| iOS device arm64 | `target_os="ios" target_environment="device"` |
+| Linux x64 | `target_os="linux"` |
+
+For example, these commands build Linux x64 in `out/linux_x64`.
+
+```sh
+./tool/gn/gn gen out/linux_x64 --check --args='target_os="linux"'
+./tool/ninja/ninja -C out/linux_x64
 ```
 
-Build with `./tool/ninja/ninja -C {BUILD_DIR}`, substituting your output directory.
-The minimum deployment versions are macOS 10.15 (x64), macOS 11.0 (arm64),
-and iOS 15.0.
+Apple targets use the SDKs in `build/sdk/{MacOSX,iPhoneOS,iPhoneSimulator}.sdk/`.
+The minimum deployment versions are macOS 10.15 (x64), macOS 11.0 (arm64), and
+iOS 15.0. Linux x64 uses the Debian sysroot in `build/sdk/linux-amd64-sysroot/`.
 
 ## Compiler Defaults
 
@@ -124,8 +123,8 @@ Objective-C and Objective-C++ use ARC by default. Targets can disable it with
 `cflags_objcc = [ "-fno-objc-arc" ]` for `.mm` sources.
 
 Apple targets use Clang's builtin headers and the SDK's `usr/include/c++/v1`
-headers. Both build hosts link the system libc++ with `ld64.lld` and
-`-dead_strip_dylibs` and pass `-resource-dir` pointing to `tool/darwin-runtime`.
+headers. They link the system libc++ with `ld64.lld` and `-dead_strip_dylibs`,
+using `tool/darwin-runtime` as Clang's link-time `-resource-dir`.
 The `clang/mac-arm64` compiler-rt archives there provide the ARM64 SME helper
 `__arm_sme_state` missing from the pinned `clang/mac-amd64` archives.
 
@@ -149,13 +148,13 @@ skips deleted files, and reads the remaining sources from the working tree.
 A header-only change still goes through the build. CI analyzes project headers
 through their translation units.
 
-**Full tidy runs are slow. Leave them to the explicit CI commands below.**
+**Full tidy runs are slow. Reserve them for CI.**
 
-| CI check | Supported hosts | Command | Coverage |
-| --- | --- | --- | --- |
-| Format | macOS x64 or Linux x64 | `./format.sh` | C/C++ sources and headers in `argcv`, `odin`, `ipsw`, and `catalina` |
-| Tidy Linux x64 | Linux x64 | `./tidy.sh --ci linux-x64` | All compiled project sources and tests for the Linux target (`argcv`, `odin`) |
-| Tidy macOS x64 | macOS x64 or Linux x64 | `./tidy.sh --ci macos-x64` | All compiled project sources and tests for the macOS target (all four projects) |
+| CI command (either build host) | Coverage |
+| --- | --- |
+| `./format.sh` | C/C++ sources and headers in `argcv`, `odin`, `ipsw`, and `catalina` |
+| `./tidy.sh --ci linux-x64` | Compiled sources and tests in `argcv` and `odin` for Linux x64 |
+| `./tidy.sh --ci macos-x64` | Compiled sources and tests in all four projects for macOS x64 |
 
 Each CI tidy run deletes and recreates its target's dedicated directory,
 `out/tidy-linux-x64` or `out/tidy-macos-x64`. It generates a GN Debug

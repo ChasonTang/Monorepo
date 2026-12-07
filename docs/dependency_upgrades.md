@@ -111,13 +111,7 @@ Keep the three tab-separated fields `host`, `artifact tag`, and `install directo
 - For the Darwin runtime (`tool/darwin-runtime`), the three Apple SDKs, and the
   Linux sysroot, copy each artifact's tag to both host rows.
 
-On each x86_64 macOS or Linux build host, set `store` to the local path of the
-populated artifact repository and sync the locked dependencies. Then verify the build.
-
-```sh
-./util/sync_artifacts.sh --store "$store" artifacts.lock
-./tool/gn/gn gen out --check
-./tool/ninja/ninja -C out
-```
+On each build host, use the populated artifact store for `ARTIFACT_STORE`
+and run the sync and build commands in [Quick Start](../README.md#quick-start).
 
 Update the Flutter version, source links, and examples in this document with the lockfile.

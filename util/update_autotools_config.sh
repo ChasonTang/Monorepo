@@ -1,5 +1,5 @@
 #!/bin/sh
-# Generate configuration for the five Apple targets and, on Linux, Linux x64.
+# Generate configuration for the five Apple targets and Linux x64 on either host.
 # Usage: ./util/update_autotools_config.sh {c-ares|ngtcp2|icu|all} [--check]
 set -eu
 
@@ -48,21 +48,17 @@ mac_x64|x86_64-apple-macos10.15|MacOSX.sdk
 ios_arm64|arm64-apple-ios15.0|iPhoneOS.sdk
 ios_sim_arm64|arm64-apple-ios15.0-simulator|iPhoneSimulator.sdk
 ios_sim_x64|x86_64-apple-ios15.0-simulator|iPhoneSimulator.sdk
+linux_x64|x86_64-unknown-linux-gnu|linux-amd64-sysroot
 TARGETS
-APPLE_NAMES=$(cut -d '|' -f 1 "$state/targets")
-tools='clang clang++ ld64.lld llvm-ar llvm-ranlib llvm-nm llvm-strip'
+APPLE_NAMES=$(awk -F '|' '$2 ~ /-apple-/ { print $1 }' "$state/targets")
+TARGET_NAMES=$(cut -d '|' -f 1 "$state/targets")
 HOST_OS=$(uname -s)
 HOST_CPU=$(uname -m)
 case "$HOST_OS/$HOST_CPU" in
     Darwin/x86_64) native_name=mac_x64 ;;
-    Linux/x86_64)
-        native_name=linux_x64
-        printf '%s\n' 'linux_x64|x86_64-unknown-linux-gnu|linux-amd64-sysroot' >> "$state/targets"
-        tools="$tools ld.lld"
-        ;;
+    Linux/x86_64) native_name=linux_x64 ;;
     *) fail "unsupported host $HOST_OS/$HOST_CPU (expected x86_64 macOS or Linux)" ;;
 esac
-TARGET_NAMES=$(cut -d '|' -f 1 "$state/targets")
 while IFS='|' read -r name triple sdk; do
     if [ "$name" = "$native_name" ]; then
         native_triple=$triple
@@ -70,7 +66,7 @@ while IFS='|' read -r name triple sdk; do
     fi
     [ -d "build/sdk/$sdk" ] || fail "missing build/sdk/$sdk; see README.md"
 done < "$state/targets"
-for tool in $tools; do
+for tool in clang clang++ ld64.lld ld.lld llvm-ar llvm-ranlib llvm-nm llvm-strip; do
     [ -x "$CLANG_BIN/$tool" ] || fail "missing tool/clang/bin/$tool; sync artifacts.lock as described in README.md"
 done
 case "$REQUESTED_PROJECT" in
@@ -244,12 +240,7 @@ for PROJECT in $PROJECTS; do
                 fail "c-ares public headers differ; reconcile target differences before overwriting include/ares_build.h"
             fi
         done
-        if [ "$HOST_OS" = Linux ]; then
-            queue_output "$RUN_DIR/linux_x64/src/lib/ares_config.h" "$CONFIG_DIR/linux/ares_config.h"
-        elif [ -f "$CONFIG_DIR/linux/ares_config.h" ] &&
-            ! cmp -s "$RUN_DIR/mac_arm64/include/ares_build.h" "$PROJECT/include/ares_build.h"; then
-            fail "$PROJECT/include/ares_build.h changed; regenerate on Linux x64 to verify the shared header on all six targets"
-        fi
+        queue_output "$RUN_DIR/linux_x64/src/lib/ares_config.h" "$CONFIG_DIR/linux/ares_config.h"
         queue_output "$RUN_DIR/mac_arm64/include/ares_build.h" "$PROJECT/include/ares_build.h"
         group_cares_config
         queue_output "$RUN_DIR/targets.gni" "$CONFIG_DIR/targets.gni"
@@ -261,9 +252,7 @@ for PROJECT in $PROJECTS; do
             fi
         done
         queue_output "$RUN_DIR/mac_arm64/config.h" "$CONFIG_DIR/apple/config.h"
-        if [ "$HOST_OS" = Linux ]; then
-            queue_output "$RUN_DIR/linux_x64/config.h" "$CONFIG_DIR/linux/config.h"
-        fi
+        queue_output "$RUN_DIR/linux_x64/config.h" "$CONFIG_DIR/linux/config.h"
     fi
 done
 

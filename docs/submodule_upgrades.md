@@ -1,7 +1,7 @@
 # Upgrade third-party libraries
 
-Run these commands from the repository root with the dependencies from
-[Quick Start](../README.md#quick-start) installed.
+Run these commands from the repository root with the tools and SDKs from
+[Quick Start](../README.md#quick-start).
 
 ## Git submodules
 
@@ -29,9 +29,7 @@ esac
 
 ## Release archives
 
-Run the steps below on x86_64 Debian for all six targets or on x86_64 macOS
-for the five Apple targets. For ICU, install GNU make as described in
-[Requirements](../README.md#requirements).
+ICU upgrades require GNU make. See [Requirements](../README.md#requirements).
 
 | Directory | Upstream tag | Release asset | SHA256 |
 | --- | --- | --- | --- |
@@ -48,8 +46,9 @@ version=79.1
 tag=release-79.1
 ```
 
-Download the release asset, retain the GN adapter, and regenerate the
-source lists and target configurations.
+On either build host, download the release asset, keep the GN adapter, and
+regenerate the source lists and configurations for
+[all supported targets](../README.md#cross-compilation).
 
 ```sh
 set -e
@@ -73,6 +72,4 @@ mv "$work/$source_dir" "$dependency"
 ./util/update_autotools_config.sh "$dependency"
 ```
 
-After a macOS run, run `./util/update_autotools_config.sh "$dependency"` on
-Debian to add Linux x64. Update the tag, asset name and upstream SHA256 in
-the table above.
+Update the tag, asset name and upstream SHA256 in the table above.

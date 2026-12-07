@@ -5,7 +5,7 @@ set -eu
 usage='usage: ./tidy.sh [--ci {linux-x64,macos-x64}]
   With no options, build incrementally and check staged sources.
   --ci deletes and rebuilds out/tidy-<target>, then runs full analysis.
-  linux-x64 requires Linux x64. macos-x64 supports macOS x64 and Linux x64.'
+  Both CI targets support macOS x64 and Linux x64.'
 fail() { printf 'tidy: %s\n' "$*" >&2; exit 1; }
 bad_usage() { printf '%s\n' "$usage" >&2; exit 2; }
 bad_jobs() { printf 'tidy: JOBS must be a positive integer\n' >&2; exit 2; }
@@ -20,20 +20,15 @@ case "$#:${1:-}" in
     1:-h|1:--help) printf '%s\n' "$usage"; exit 0 ;;
     2:--ci|1:--ci=*)
         ci_target=${2:-${1#--ci=}}
-        host=$(uname -sm)
         case "$ci_target" in
-            linux-x64)
-                [ "$host" = 'Linux x86_64' ] || fail "--ci linux-x64 requires a Linux x64 host (got $host)"
-                target_os=linux
-                ;;
-            macos-x64)
-                case "$host" in
-                    'Darwin x86_64'|'Linux x86_64') ;;
-                    *) fail "--ci macos-x64 requires a macOS x64 or Linux x64 host (got $host)" ;;
-                esac
-                target_os=mac
-                ;;
+            linux-x64) target_os=linux ;;
+            macos-x64) target_os=mac ;;
             *) bad_usage ;;
+        esac
+        host=$(uname -sm)
+        case "$host" in
+            'Darwin x86_64'|'Linux x86_64') ;;
+            *) fail "--ci $ci_target requires a macOS x64 or Linux x64 host (got $host)" ;;
         esac
         build_dir=out/tidy-$ci_target
         ;;
