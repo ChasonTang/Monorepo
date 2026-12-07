@@ -108,9 +108,8 @@ After publishing, replace the affected tags in [artifacts.lock](../artifacts.loc
 Keep the three tab-separated fields `host`, `artifact tag`, and `install directory`.
 
 - For GN, Ninja, and Clang, copy each published tag to its matching host row.
-- Use the same three Apple SDK tags for both hosts.
-- Update the Darwin runtime (`tool/darwin-runtime`) and Linux sysroot
-  (`build/sdk/linux-amd64-sysroot`) in the `linux-amd64` rows.
+- Use the same three Apple SDK tags and the same Linux sysroot tag for both hosts.
+- Update the Darwin runtime (`tool/darwin-runtime`) in the `linux-amd64` row.
 
 On each x86_64 macOS or Linux build host, set `store` to the local path of the
 populated artifact repository and sync the locked dependencies. Then verify the build.

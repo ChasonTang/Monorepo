@@ -24,11 +24,40 @@
 ARTIFACT_STORE is the path to the local bare Git repository containing the
 artifacts pinned in `artifacts.lock`.
 
+The Linux sysroot contains headers whose names differ only in case. If your
+macOS checkout is on a case-insensitive filesystem, mount a case-sensitive
+volume at `build/sdk` before syncing. See [macOS SDK volume](#macos-sdk-volume).
+
 ```bash
 git submodule update --init --recursive
 ./util/sync_artifacts.sh --store ARTIFACT_STORE artifacts.lock
 ./tool/gn/gn gen out --check
 ./tool/ninja/ninja -C out
+```
+
+### macOS SDK volume
+
+Run these commands in Terminal from the repository root. In `diskutil apfs list`,
+find the `APFS Container Reference` of the container that will hold the SDKs and
+substitute it for `CONTAINER_ID`. To use the checkout's own APFS container,
+match the device shown by `df -P .` to its volume in that listing. The new volume
+uses space from the container on demand.
+
+| Action | Command |
+| --- | --- |
+| Create the case-sensitive volume once | `diskutil apfs addVolume CONTAINER_ID APFSX MonorepoSDK` |
+| Mount before syncing or building, including after a restart | `./util/mount_sdk.sh` |
+| Unmount and keep the SDKs, for example before moving the checkout | `diskutil unmount "$PWD/build/sdk"` |
+
+The first mount needs an empty or absent `build/sdk`. If it already contains
+SDKs, move them aside before mounting and copy them back afterward.
+
+To permanently delete the volume and **all files on it**, locate `MonorepoSDK`
+under its container in `diskutil apfs list`. Substitute the UUID from its
+`Volume` line for `SDK_VOLUME_UUID`. This lookup also works after unmounting.
+
+```sh
+diskutil apfs deleteVolume SDK_VOLUME_UUID
 ```
 
 ## Build Arguments
