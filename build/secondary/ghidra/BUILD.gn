@@ -1,4 +1,4 @@
-import("//ghidra/gn/sources.gni")
+import("//build/secondary/ghidra/sources.gni")
 
 # Ghidra uses these CPU names in its module directories.
 _arch = current_cpu

@@ -1,4 +1,4 @@
-# c-ares 1.34.9, using the upstream Autotools file lists and configuration.
+# Use the upstream Autotools file lists and configuration.
 
 import("//c-ares/gn/config/targets.gni")
 import("//c-ares/gn/sources.gni")

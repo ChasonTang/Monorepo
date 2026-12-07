@@ -1,32 +1,25 @@
-#!/usr/bin/env bash
-# Import the five native tools from an extracted Ghidra source archive.
-set -euo pipefail
+#!/bin/sh
+# Generate the five native tool targets from the Ghidra submodule's Gradle files.
+set -eu
 export LC_ALL=C
-if [ "$#" -ne 2 ]; then
-    printf 'Usage: %s <extracted-ghidra-source> <new-snapshot-directory>\n' "$0" >&2
+
+if [ "$#" -ne 0 ]; then
+    printf 'Usage: %s\n' "$0" >&2
     exit 2
 fi
-adapter=$(cd "$(dirname "$0")/../ghidra" && pwd -P)
-upstream=$(cd "$1" && pwd -P)
-parent=$(cd "$(dirname "$2")" && pwd -P)
-snapshot="$parent/$(basename "$2")"
-# Reserve a fresh directory. A failed import leaves the working tree intact.
-mkdir "$snapshot"
-trap 'rm -rf "$snapshot"' EXIT
+root=$(cd "$(dirname "$0")/.." && pwd -P)
+output="$root/build/secondary/ghidra/sources.gni"
+cd "$root/ghidra"
+[ -e .git ] || { echo 'Initialize the ghidra submodule first.' >&2; exit 1; }
+work=$(mktemp -d "${output%/*}/.sources.XXXXXX")
+trap 'rm -rf "$work"' 0
 trap 'exit 1' HUP INT TERM
-scratch="$snapshot/.import"
-mkdir "$scratch" "$snapshot/gn"
-cd "$upstream"
 
-write_tool() {
-    local module=$1 manifest=$2 target=$3
-    (
-        cd "$module"
-        find . -type d | sed 's/^/d /'
-        find . -type f | sed 's/^/f /'
-    ) | sort > "$scratch/paths"
+write_tool() (
+    module=$1 manifest=$2 target=$3
+    git -C "$module" ls-tree -r -t HEAD -- . > "$work/tree"
 
-    awk -v module="$module" -v target="$target" -v copy_list="$scratch/files" '
+    awk -v module="$module" -v target="$target" '
         function fail(message) {
             printf "%s:%d (%s): %s\n", FILENAME, FNR, target, message > "/dev/stderr"
             failed = 1
@@ -109,69 +102,11 @@ write_tool() {
             else if (count == 1) print "    " name " = [ " item " ]"
             else printf "    %s = [\n%s    ]\n", name, lines
         }
-        # Resolve includes such as cpp/../zlib/zlib.h within the module.
-        function lookup(dir, name,    parts, stack, n, depth, i, path) {
-            if (name ~ /^\//) return ""
-            n = split(dir "/" name, parts, "/")
-            for (i = 1; i <= n; i++) {
-                if (parts[i] == "" || parts[i] == ".") continue
-                if (parts[i] == "..") {
-                    if (!depth) return ""
-                    depth--
-                } else stack[++depth] = parts[i]
-            }
-            path = stack[1]
-            for (i = 2; i <= depth; i++) path = path "/" stack[i]
-            return (path in available) ? path : ""
-        }
-        function enqueue(path) {
-            if (path in seen) return
-            if (path !~ /\.(c|cc|cpp|cxx|h|hh|hpp|hxx|inc|inl|ipp|tcc)$/)
-                fail("unexpected native source or header: " path)
-            seen[path] = 1
-            queue[++queued] = path
-        }
-        function collect_files(    i, k, file, dir, input, status, line, rest, name, local_file) {
-            for (i = 1; i <= path_count; i++) {
-                if (paths[i] in sources) enqueue(paths[i])
-                if (paths[i] in headers) search_dirs[++search_count] = paths[i]
-            }
-            # Follow local includes in every preprocessor branch so the snapshot
-            # also contains headers selected by other target platforms.
-            for (i = 1; i <= queued; i++) {
-                file = queue[i]
-                print module "/" file >> copy_list
-                dir = file
-                sub(/\/?[^\/]+$/, "", dir)
-                input = module "/" file
-                comment = 0
-                while ((status = (getline line < input)) > 0) {
-                    while (sub(/\\\r?$/, "", line)) {
-                        if ((getline rest < input) <= 0) fail("incomplete line in " file)
-                        line = line rest
-                    }
-                    line = uncomment(line)
-                    if (!sub(/^[[:space:]]*#[[:space:]]*include[[:space:]]*/, "", line)) continue
-                    if (!match(line, /^"[^"]+"|^<[^>]+>/))
-                        fail("unsupported #include in " file ": " line)
-                    name = substr(line, 2, RLENGTH - 2)
-                    local_file = (substr(line, 1, 1) == "\"") ? lookup(dir, name) : ""
-                    for (k = 1; !local_file && k <= search_count; k++)
-                        local_file = lookup(search_dirs[k], name)
-                    if (local_file) enqueue(local_file)
-                }
-                if (status < 0) fail("cannot read " input)
-                close(input)
-            }
-            close(copy_list)
-        }
         FILENAME == ARGV[1] {
-            path = substr($0, 5)  # Strip the type and leading "./".
-            if ($1 == "d") directories[path] = 1
-            else {
-                files[++file_count] = path
-                available[path] = 1
-            }
+            path = substr($0, index($0, "\t") + 1)
+            if ($2 == "tree") directories[path] = 1
+            else if ($2 == "blob") files[++file_count] = path
+            else next
             paths[++path_count] = path
             next
         }
@@ -216,7 +151,6 @@ write_tool() {
         END {
             if (failed) exit 1
             if (!complete || !have_sources) fail("missing or incomplete native source set")
-            collect_files()
             print "  {"
             print "    name = \"" target "\""
             print "    module = \"" module "\""
@@ -224,8 +158,8 @@ write_tool() {
             write_list("sources", sources)
             print "  },"
         }
-    ' "$scratch/paths" "$module/$manifest"
-}
+    ' "$work/tree" "$module/$manifest"
+)
 
 {
     printf '# Generated by util/update_ghidra_sources.sh.\n\nghidra_native_tools = [\n'
@@ -235,10 +169,9 @@ write_tool() {
     write_tool GPL/DemanglerGnu build.gradle demangler_gnu_v2_24
     write_tool GPL/DemanglerGnu build.gradle demangler_gnu_v2_41
     printf ']\n'
-} > "$snapshot/gn/sources.gni"
+} > "$work/sources.gni"
 
-sort -u "$scratch/files" > "$scratch/import"
-rsync -a --files-from="$scratch/import" ./ "$snapshot/"
-cp "$adapter/BUILD.gn" "$adapter/LICENSE" "$snapshot/"
-rm -r "$scratch"
-trap - EXIT
+if ! cmp -s "$work/sources.gni" "$output"; then
+    chmod 644 "$work/sources.gni"
+    mv -f "$work/sources.gni" "$output"
+fi

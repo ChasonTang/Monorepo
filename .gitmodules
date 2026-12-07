@@ -7,3 +7,6 @@
 [submodule "googletest"]
 	path = googletest
 	url = git@github.com:google/googletest.git
+[submodule "ghidra"]
+	path = ghidra
+	url = https://github.com/NationalSecurityAgency/ghidra.git

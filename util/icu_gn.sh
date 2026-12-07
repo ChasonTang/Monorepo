@@ -1,6 +1,6 @@
-#!/usr/bin/env bash
+#!/bin/sh
 # Translate ICU's source manifests and configured Make variables into GN and ASM.
-set -euo pipefail
+set -eu
 export LC_ALL=C
 
 fail() {
@@ -16,34 +16,33 @@ CALLER_DIR="$(pwd -P)"
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 cd "$REPO_ROOT"
 WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/icu-gn.XXXXXX")"
-trap 'rm -rf "$WORK_DIR"' EXIT
+trap 'rm -rf "$WORK_DIR"' 0
 trap 'exit 1' HUP INT TERM
 
-gn_quote() {
-    local value="$1"
-    value="${value//\\/\\\\}"
-    value="${value//\"/\\\"}"
-    value="${value//\$/\\\$}"
-    value="${value//$'\t'/\\t}"
-    value="${value//$'\r'/\\r}"
-    value="${value//$'\n'/\\n}"
-    printf '"%s"' "$value"
-}
+# Share GN string escaping between the source lists and data archive path.
+gn_quote='
+    function quote(value,    i, c, out) {
+        out = "\""
+        for (i = 1; i <= length(value); i++) {
+            c = substr(value, i, 1)
+            if (c == "\\" || c == "\"" || c == "$") c = "\\" c
+            else if (c == "\t") c = "\\t"
+            else if (c == "\r") c = "\\r"
+            else if (c == "\n") c = "\\n"
+            out = out c
+        }
+        return out "\""
+    }'
 
 gn_list() {
-    local name="$1" prefix="${2:-}" value
-    printf '%s = [\n' "$name"
-    awk '!seen[$0]++' | while IFS= read -r value; do
-        printf '  '
-        gn_quote "$prefix$value"
-        printf ',\n'
-    done
-    printf ']\n'
+    ICU_GN_PREFIX="${2:-}" awk -v name="$1" "$gn_quote"'
+        BEGIN { print name " = [" }
+        !seen[$0]++ { print "  " quote(ENVIRON["ICU_GN_PREFIX"] $0) "," }
+        END { print "]" }
+    '
 }
 
-source_lists() {
-    local module directory header_glob path
-    local -a headers
+source_lists() (
     printf '# Sources and installed headers selected by upstream Makefile.in.\n\n'
     for module in common i18n io; do
         directory="icu/source/$module"
@@ -57,11 +56,11 @@ source_lists() {
             END { if (!sources || !headers) exit 1; print headers }
         ' "$directory/Makefile.in")" || fail "$module: upstream source/header selection changed"
         # Expand the upstream HEADERS glob, with the source directory quoted.
-        headers=("$directory"/$header_glob)
-        for path in "${headers[@]}"; do
+        set -- "$directory"/$header_glob
+        for path do
             [ -f "$path" ] || fail "$module: missing public header: $path"
         done
-        printf '%s\n' "${headers[@]}" | sort > "$WORK_DIR/public"
+        printf '%s\n' "$@" | sort > "$WORK_DIR/public"
         awk -v directory="$directory" '
             { for (i = 1; i <= NF; ++i) {
                 if (seen[$i]++ || $i !~ /\.(c|cpp)$/) {
@@ -74,7 +73,8 @@ source_lists() {
         while IFS= read -r path; do
             [ -f "$path" ] || fail "$module: missing source: $path"
         done < "$WORK_DIR/sources"
-        find "$directory" -type f -name '*.h' | sort > "$WORK_DIR/headers"
+        find "$directory" -type f -name '*.h' > "$WORK_DIR/unsorted"
+        sort "$WORK_DIR/unsorted" > "$WORK_DIR/headers"
         awk 'NR == FNR { public[$0] = 1; next } !($0 in public)' \
             "$WORK_DIR/public" "$WORK_DIR/headers" >> "$WORK_DIR/sources"
         gn_list "icu_${module}_public_headers" // < "$WORK_DIR/public"
@@ -82,7 +82,7 @@ source_lists() {
         gn_list "icu_${module}_sources" // < "$WORK_DIR/sources"
         printf '\n'
     done
-}
+)
 
 # Split quoted compiler flags without evaluating shell substitutions. Inside
 # double quotes, preserve backslashes except before a quote or backslash.
@@ -124,20 +124,32 @@ flag_words() {
 
 make_value() {
     awk -v name="ICU_GN_$1=" '
-        index($0, name) == 1 { ++count; print substr($0, length(name) + 1) }
+        index($0, name) == 1 {
+            ++count
+            value = substr($0, length(name) + 1)
+            sub(/^[[:space:]]+/, "", value)
+            sub(/[[:space:]]+$/, "", value)
+            print value
+        }
         END { if (count != 1) exit 1 }
     ' "$WORK_DIR/make-values" || fail "missing or duplicate make variable: $1"
+}
+
+write_flags() {
+    printf '%s\n' "$3" | flag_words "$2" > "$WORK_DIR/flags"
+    gn_list "$1" < "$WORK_DIR/flags"
 }
 
 # Wrap the release .dat using ICU's own assembly header/footer and .incbin.
 # The assembler must search the archive's directory via -I.
 assemble_data() {
-    local assembly="$1" entry="$2" data="$3"
-    [[ "$entry" =~ ^[A-Za-z_][A-Za-z_0-9]*$ ]] || fail 'invalid data entry point'
+    case "$2" in
+        ''|[0-9]*|*[!A-Za-z_0-9]*) fail 'invalid data entry point' ;;
+    esac
 
     # Scan the C initializer, respecting comments and concatenated string literals.
     # Reject unknown escapes/formats so upstream changes cannot silently corrupt ASM.
-    ICU_ASSEMBLY="$assembly" ICU_ENTRY_POINT="$entry" ICU_DATA_FILE="${data##*/}" awk '
+    ICU_ASSEMBLY="$1" ICU_ENTRY_POINT="$2" ICU_DATA_FILE="${3##*/}" awk '
         function fail(message) { print "icu_gn: " message > "/dev/stderr"; exit 1 }
         function string_literal(    result, c) {
             ++position
@@ -228,9 +240,8 @@ assemble_data() {
     ' icu/source/tools/toolutil/pkg_genc.cpp
 }
 
-configuration() {
-    local build="$1" variable module flags assembly entry data
-    build="$(cd "$build" && pwd -P)"
+configuration() (
+    build="$(cd "$1" && pwd -P)"
     # Let GNU make expand the upstream platform fragment and cross-build data.
     {
         printf 'top_srcdir := %s/icu/source\ntop_builddir := .\ninclude icudefs.mk\n' "$REPO_ROOT"
@@ -245,13 +256,16 @@ configuration() {
 
     printf '# Generated by util/update_autotools_config.sh icu. Do not edit.\n'
     printf '# Expanded from configure output and the selected upstream platform fragment.\n\n'
-    flags="$(make_value DEFS)"
-    flags+=" $(make_value CPPFLAGS)"
-    flags+=" $(make_value LIBCPPFLAGS)"
-    printf '%s\n' "$flags" | flag_words -D | gn_list icu_private_defines
-    make_value THREADSCFLAGS | flag_words | gn_list icu_thread_cflags
-    make_value THREADSCXXFLAGS | flag_words | gn_list icu_thread_cflags_cc
-    make_value DEFAULT_LIBS | flag_words -l | gn_list icu_system_libs
+    defs=$(make_value DEFS)
+    cppflags=$(make_value CPPFLAGS)
+    libcppflags=$(make_value LIBCPPFLAGS)
+    write_flags icu_private_defines -D "$defs $cppflags $libcppflags"
+    flags=$(make_value THREADSCFLAGS)
+    write_flags icu_thread_cflags '' "$flags"
+    flags=$(make_value THREADSCXXFLAGS)
+    write_flags icu_thread_cflags_cc '' "$flags"
+    flags=$(make_value DEFAULT_LIBS)
+    write_flags icu_system_libs -l "$flags"
     for module in common i18n io; do
         flags="$(awk '
             /^DEFS[[:space:]]*\+=[[:space:]]*/ {
@@ -259,19 +273,21 @@ configuration() {
             }
             END { if (!count) exit 1 }
         ' "icu/source/$module/Makefile.in")" || fail "$module: no implementation definitions"
-        printf '%s\n' "$flags" | flag_words -D | gn_list "icu_${module}_defines"
+        write_flags "icu_${module}_defines" -D "$flags"
     done
-    assembly="$(make_value GENCCODE_ASSEMBLY | flag_words | awk '
+    make_value GENCCODE_ASSEMBLY > "$WORK_DIR/assembly-option"
+    flag_words < "$WORK_DIR/assembly-option" > "$WORK_DIR/flags"
+    assembly="$(awk '
         NR == 1 && $0 != "-a" { failed = 1 }
         NR == 2 { assembly = $0 }
         END { if (failed || NR != 2) exit 1; print assembly }
-    ')" || fail 'unsupported ICU data assembler'
-    entry="$(make_value ICUDATA_ENTRY_POINT | awk '{$1=$1; print}')_dat"
-    data="icu/source/data/in/$(make_value ICUDATA_PLATFORM_NAME | awk '{$1=$1; print}').dat"
+    ' "$WORK_DIR/flags")" || fail 'unsupported ICU data assembler'
+    entry="$(make_value ICUDATA_ENTRY_POINT)_dat"
+    data="icu/source/data/in/$(make_value ICUDATA_PLATFORM_NAME).dat"
     [ -f "$data" ] || fail "release archive lacks data for this target: $data"
-    printf 'icu_data_archive = '; gn_quote "//$data"; printf '\n'
+    ICU_GN_DATA="//$data" awk "$gn_quote"'BEGIN { print "icu_data_archive = " quote(ENVIRON["ICU_GN_DATA"]) }'
     assemble_data "$assembly" "$entry" "$data" > "$WORK_DIR/icudata.S"
-}
+)
 
 [ "$#" -ge 1 ] || { usage >&2; exit 1; }
 COMMAND="$1"

@@ -1,7 +1,7 @@
-#!/usr/bin/env bash
+#!/bin/sh
 # Convert upstream Autotools file lists to sources.gni.
 # Usage: ./util/update_autotools_sources.sh {c-ares|ngtcp2|icu|all} [--check]
-set -euo pipefail
+set -eu
 
 usage() {
     printf 'Usage: ./util/update_autotools_sources.sh {c-ares|ngtcp2|icu|all} [--check]\n'
@@ -19,8 +19,8 @@ fi
 [ "$#" -ge 1 ] && [ "$#" -le 2 ] || fail "expected a project and optional --check; see --help"
 REQUESTED_PROJECT="$1"
 case "$REQUESTED_PROJECT" in
-    c-ares|ngtcp2|icu) PROJECTS=("$REQUESTED_PROJECT") ;;
-    all) PROJECTS=(ngtcp2 c-ares icu) ;;
+    c-ares|ngtcp2|icu) PROJECTS="$REQUESTED_PROJECT" ;;
+    all) PROJECTS='ngtcp2 c-ares icu' ;;
     *) fail "unknown project: $REQUESTED_PROJECT" ;;
 esac
 CHECK=0
@@ -36,12 +36,11 @@ REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 cd "$REPO_ROOT"
 export LC_ALL=C
 TEMP_FILE=
-trap 'if [ -n "$TEMP_FILE" ]; then rm -f "$TEMP_FILE"; fi' EXIT
+trap 'if [ -n "$TEMP_FILE" ]; then rm -f "$TEMP_FILE"; fi' 0
 trap 'exit 1' HUP INT TERM
 
 read_list() {
-    local makefile="$1" variable="$2"
-    awk -v project="$PROJECT" -v variable="$variable" -v directory="${makefile%/*}" '
+    awk -v project="$PROJECT" -v variable="$2" -v directory="${1%/*}" '
         function fail(message) {
             printf "update_autotools_sources: %s:%d: %s\n", FILENAME, FNR, message > "/dev/stderr"
             failed = 1
@@ -145,10 +144,10 @@ read_list() {
                 if (paths[i] != "") print "  " quote("//" normalize(directory "/" paths[i])) ","
             }
         }
-    ' "$makefile"
+    ' "$1"
 }
 
-for PROJECT in "${PROJECTS[@]}"; do
+for PROJECT in $PROJECTS; do
     OUTPUT="$PROJECT/gn/sources.gni"
     TEMP_FILE="$(mktemp "${TMPDIR:-/tmp}/autotools-sources.XXXXXX")"
     {
