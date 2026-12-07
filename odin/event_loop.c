@@ -147,7 +147,7 @@ static int valid_input_mask(unsigned int events) {
 static void set_cloexec(int fd) {
   const int flags = fcntl(fd, F_GETFD, 0);
   if (flags >= 0) {
-    (void)fcntl(fd, F_SETFD, flags | FD_CLOEXEC);
+    (void)fcntl(fd, F_SETFD, (int)((unsigned)flags | (unsigned)FD_CLOEXEC));
   }
 }
 #endif
@@ -546,8 +546,10 @@ static int backend_kqueue_change_one(odin_event_loop_t *loop, int fd, int add,
 #endif
   struct kevent change;
   struct kevent receipt;
-  EV_SET(&change, (uintptr_t)fd, kqueue_filter_for_event(event),
-         (uint16_t)((add ? EV_ADD : EV_DELETE) | EV_RECEIPT), 0, 0, io);
+  EV_SET(
+      &change, (uintptr_t)fd, kqueue_filter_for_event(event),
+      (uint16_t)((unsigned)(add ? EV_ADD : EV_DELETE) | (unsigned)EV_RECEIPT),
+      0, 0, io);
   int rc;
   do {
     rc = kevent(loop->backend_fd, &change, 1, &receipt, 1, NULL);
@@ -936,7 +938,7 @@ static int backend_wait(odin_event_loop_t *loop, int force_nonblocking) {
     } else if (events[i].filter == EVFILT_WRITE) {
       mask |= ODIN_EVENT_WRITE;
     }
-    if ((events[i].flags & (EV_ERROR | EV_EOF)) != 0) {
+    if ((events[i].flags & ((unsigned)EV_ERROR | (unsigned)EV_EOF)) != 0) {
       mask |= ODIN_EVENT_ERROR;
     }
     if (ready_item_add(&items, &count, &cap, io, io->generation, mask) != 0) {

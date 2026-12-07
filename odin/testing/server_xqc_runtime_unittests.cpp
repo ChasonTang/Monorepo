@@ -13,7 +13,6 @@
 #include <cstdint>
 #include <cstring>
 #include <deque>
-#include <fcntl.h>
 #include <functional>
 #include <netinet/in.h>
 #include <poll.h>
@@ -25,6 +24,7 @@
 #include <vector>
 
 #include "odin/event_loop.h"
+#include "odin/fd_flags.h"
 #include "odin/protocol.h"
 #include "odin/testing/dns_resolver_internal_test.h"
 #include "odin/transport.h"
@@ -300,8 +300,7 @@ int OpenLoopbackListener(uint16_t *out_port) {
   }
   const int reuse = 1;
   (void)setsockopt(lfd, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
-  const int flags = fcntl(lfd, F_GETFL, 0);
-  if (flags == -1 || fcntl(lfd, F_SETFL, flags | O_NONBLOCK) == -1) {
+  if (odin_fd_set_nonblocking(lfd) == -1) {
     const int saved = errno;
     close(lfd);
     errno = saved;

@@ -11,9 +11,9 @@
  */
 
 #include "odin/dial.h"
+#include "odin/fd_flags.h"
 
 #include <errno.h>
-#include <fcntl.h>
 #include <stddef.h>
 #include <stdlib.h>
 #include <sys/socket.h>
@@ -41,14 +41,6 @@ struct odin_dial_t {
 };
 
 /* Makes fd nonblocking. Returns 0, or -1 with errno set. */
-static int set_nonblocking(int fd) {
-  const int flags = fcntl(fd, F_GETFL, 0);
-  if (flags == -1) {
-    return -1;
-  }
-  return fcntl(fd, F_SETFL, flags | O_NONBLOCK);
-}
-
 /* getsockopt(SO_ERROR): the authoritative connect result -- 0 on success, the
  * connection's failing errno otherwise, or the errno from a failing getsockopt
  * (itself treated as a connection failure). */
@@ -131,7 +123,7 @@ int odin_dial_start(odin_event_loop_t *loop, const struct sockaddr *addr,
     errno = saved;
     return -1;
   }
-  if (set_nonblocking(d->fd) != 0) {
+  if (odin_fd_set_nonblocking(d->fd) != 0) {
     const int saved = errno;
     close(d->fd);
     free(d);

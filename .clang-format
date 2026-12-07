@@ -1,4 +1,6 @@
 BasedOnStyle: LLVM
 
 # Keep clang-tidy suppression directives intact, including long check lists.
-CommentPragmas: '^[[:space:]]*(IWYU pragma:|NOLINT)'
+CommentPragmas: '^[[:space:]]*IWYU pragma:|(^|[^[:alnum:]_])NOLINT(NEXTLINE|BEGIN|END)?([^[:alnum:]_]|$)'
+# Keep line-scoped suppressions attached to their diagnostic after formatting.
+OneLineFormatOffRegex: '^(//|/\*)(.*[^[:alnum:]_])?NOLINT(NEXTLINE)?([^[:alnum:]_]|$)'

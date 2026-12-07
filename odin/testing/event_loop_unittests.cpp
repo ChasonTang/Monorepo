@@ -1,3 +1,4 @@
+#include "odin/fd_flags.h"
 #include "odin/testing/event_loop_internal_test.h"
 
 #include <cerrno>
@@ -60,10 +61,7 @@ void CreateNonblockingSocketpair(int fds[2]) {
   ASSERT_EQ(socketpair(AF_UNIX, SOCK_STREAM, 0, fds), 0)
       << std::strerror(errno);
   for (int i = 0; i < 2; ++i) {
-    const int flags = fcntl(fds[i], F_GETFL, 0);
-    ASSERT_NE(flags, -1) << std::strerror(errno);
-    ASSERT_EQ(fcntl(fds[i], F_SETFL, flags | O_NONBLOCK), 0)
-        << std::strerror(errno);
+    ASSERT_EQ(odin_fd_set_nonblocking(fds[i]), 0) << std::strerror(errno);
   }
 }
 

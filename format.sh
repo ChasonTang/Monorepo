@@ -1,48 +1,23 @@
-#!/usr/bin/env bash
-# Format odin, argcv, ipsw, and catalina C/C++ sources in place using
-# ./tool/clang/bin/clang-format and the repository-root .clang-format.
-#
-# Usage: ./format.sh
+#!/bin/sh
+# Check formatting for the project's C/C++ sources and headers.
+set -eu
 
-set -euo pipefail
+unset CDPATH
+cd "$(dirname "$0")"
+formatter="$PWD/tool/clang/bin/clang-format"
 
-if [ "$#" -ne 0 ]; then
-    echo "usage: ./format.sh" >&2
+if [ ! -x "$formatter" ]; then
+    echo "format: missing $formatter (see the artifact setup in README.md)" >&2
     exit 1
 fi
 
-REPO_ROOT="$(cd "$(dirname "$0")" && pwd)"
-CLANG_FORMAT="$REPO_ROOT/tool/clang/bin/clang-format"
-SOURCE_DIRS=("$REPO_ROOT/odin" "$REPO_ROOT/argcv" "$REPO_ROOT/ipsw" "$REPO_ROOT/catalina")
-
-if [ ! -x "$CLANG_FORMAT" ]; then
-    echo "error: $CLANG_FORMAT not found or not executable" >&2
-    echo "       run ./sync_tools.sh first" >&2
+files=$(mktemp "${TMPDIR:-/tmp}/monorepo-format.XXXXXX")
+trap 'rm -f "$files"' 0
+find argcv odin ipsw catalina -type f \
+    \( -name '*.c' -o -name '*.cc' -o -name '*.cpp' -o -name '*.h' -o -name '*.hpp' \) \
+    -print0 > "$files"
+if [ ! -s "$files" ]; then
+    echo 'format: no project sources or headers found' >&2
     exit 1
 fi
-
-for dir in "${SOURCE_DIRS[@]}"; do
-    if [ ! -d "$dir" ]; then
-        echo "error: $dir not found" >&2
-        exit 1
-    fi
-done
-
-FILES=()
-while IFS= read -r -d '' f; do
-    FILES+=("$f")
-done < <(find "${SOURCE_DIRS[@]}" \
-    -type f \
-    \( -name '*.c' -o -name '*.h' -o -name '*.cc' -o -name '*.cpp' -o -name '*.hpp' \) \
-    -print0)
-
-COUNT="${#FILES[@]}"
-
-if [ "$COUNT" -eq 0 ]; then
-    echo "no C/C++ sources found under odin/, argcv/, ipsw/, or catalina/"
-    exit 0
-fi
-
-"$CLANG_FORMAT" -i --verbose "${FILES[@]}"
-
-echo "done. formatted $COUNT file(s)."
+xargs -0 "$formatter" --dry-run --Werror < "$files"

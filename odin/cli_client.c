@@ -18,6 +18,7 @@
 #include "odin/client_xqc_runtime.h"
 #include "odin/dns_resolver.h"
 #include "odin/event_loop.h"
+#include "odin/fd_flags.h"
 #include "odin/protocol.h"
 
 #if defined(ODIN_CLI_CLIENT_TESTING)
@@ -137,20 +138,12 @@ static int copy_server_host_slice(const odin_cli_client_config_t *config,
 }
 
 #if defined(ODIN_CLI_CLIENT_TESTING)
-static int set_nonblocking(int fd) {
-  const int flags = fcntl(fd, F_GETFL, 0);
-  if (flags == -1) {
-    return -1;
-  }
-  return fcntl(fd, F_SETFL, flags | O_NONBLOCK);
-}
-
 static int open_test_wakeup_fd(uint16_t port) {
   const int fd = socket(AF_INET, SOCK_STREAM, 0);
   if (fd < 0) {
     return -1;
   }
-  if (set_nonblocking(fd) != 0) {
+  if (odin_fd_set_nonblocking(fd) != 0) {
     const int saved = errno;
     (void)close(fd);
     errno = saved;
@@ -417,7 +410,8 @@ static int quic_runtime_add_connection_call(odin_xqc_client_runtime_t *rt,
   memset(&g_last_xqc_add, 0, sizeof(g_last_xqc_add));
   g_last_xqc_add.fd = conn_fd;
   const int flags = fcntl(conn_fd, F_GETFL, 0);
-  g_last_xqc_add.fd_is_nonblocking = flags >= 0 && (flags & O_NONBLOCK) != 0;
+  g_last_xqc_add.fd_is_nonblocking =
+      flags >= 0 && ((unsigned)flags & (unsigned)O_NONBLOCK) != 0;
   g_last_xqc_add_recorded = 1;
   g_quic_runtime_add_connection_calls += 1;
   if (g_progress_fd >= 0 && !g_progress_reported &&
@@ -752,7 +746,7 @@ static int run_quic_client(const odin_cli_client_config_t *config, FILE *out,
     return startup_fail(&state, err, "fcntl(F_SETFL)");
   }
 #endif
-  if (fcntl(state.listen_fd, F_SETFL, flags | O_NONBLOCK) != 0) {
+  if (fcntl(state.listen_fd, F_SETFL, odin_fd_nonblocking_flags(flags)) != 0) {
     return startup_fail(&state, err, "fcntl(F_SETFL)");
   }
 

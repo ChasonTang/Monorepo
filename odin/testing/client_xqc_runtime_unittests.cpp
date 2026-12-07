@@ -23,6 +23,7 @@
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <utility>
 #include <vector>
 
 #include <openssl/bio.h>
@@ -32,6 +33,7 @@
 
 #include "odin/client_session.h"
 #include "odin/event_loop.h"
+#include "odin/fd_flags.h"
 #include "odin/protocol.h"
 #include "odin/testing/client_session_internal_test.h"
 #include "odin/testing/client_xqc_runtime_internal_test.h"
@@ -129,9 +131,7 @@ struct sockaddr_in6 Loopback6(uint16_t port) {
 }
 
 void SetNonblock(int fd) {
-  const int flags = fcntl(fd, F_GETFL, 0);
-  ASSERT_NE(flags, -1) << std::strerror(errno);
-  ASSERT_EQ(fcntl(fd, F_SETFL, flags | O_NONBLOCK), 0) << std::strerror(errno);
+  ASSERT_EQ(odin_fd_set_nonblocking(fd), 0) << std::strerror(errno);
 }
 
 void MakePair(int *owned, int *peer) {
@@ -142,14 +142,6 @@ void MakePair(int *owned, int *peer) {
   SetNonblock(fds[1]);
   *owned = fds[0];
   *peer = fds[1];
-}
-
-bool SetNonblockNoAssert(int fd) {
-  const int flags = fcntl(fd, F_GETFL, 0);
-  if (flags == -1) {
-    return false;
-  }
-  return fcntl(fd, F_SETFL, flags | O_NONBLOCK) == 0;
 }
 
 int OpenLoopbackListener(uint16_t *port) {
@@ -170,7 +162,7 @@ int OpenLoopbackListener(uint16_t *port) {
   }
   socklen_t len = sizeof(addr);
   if (getsockname(fd, reinterpret_cast<struct sockaddr *>(&addr), &len) != 0 ||
-      !SetNonblockNoAssert(fd)) {
+      odin_fd_set_nonblocking(fd) != 0) {
     const int saved = errno;
     close(fd);
     errno = saved;
@@ -201,7 +193,8 @@ bool PollPeekEquals(int fd, const std::string &expected, int timeout_ms) {
   pfd.fd = fd;
   pfd.events = POLLIN;
   const int prc = poll(&pfd, 1, timeout_ms);
-  if (prc <= 0 || (pfd.revents & POLLIN) == 0) {
+  if (prc <= 0 || (static_cast<unsigned>(pfd.revents) &
+                   static_cast<unsigned>(POLLIN)) == 0) {
     return false;
   }
   std::vector<char> buf(expected.size());
@@ -1529,7 +1522,7 @@ protected:
           },
           2000));
       ASSERT_GE(upstream_fd.get(), 0) << std::strerror(errno);
-      ASSERT_TRUE(SetNonblockNoAssert(upstream_fd.get()))
+      ASSERT_EQ(odin_fd_set_nonblocking(upstream_fd.get()), 0)
           << std::strerror(errno);
 
       ASSERT_TRUE(RunUntil(
@@ -1599,7 +1592,7 @@ protected:
     client.force_destroy();
     RunLoopFor(h.loop, 50000);
     server.force_destroy();
-    *out = result;
+    *out = std::move(result);
   }
 
   void StartRuntime() {
@@ -4108,7 +4101,7 @@ TEST_F(OdinClientSessionUpstreamTransportTest, T4) {
   MakePair(&owned, &peer);
   const int probe_fd = dup(owned);
   ASSERT_GE(probe_fd, 0) << std::strerror(errno);
-  ASSERT_TRUE(SetNonblockNoAssert(probe_fd)) << std::strerror(errno);
+  ASSERT_EQ(odin_fd_set_nonblocking(probe_fd), 0) << std::strerror(errno);
   factory = FactoryState();
   factory.defer_connect_resp = true;
   close_state = ClientSessionFactoryState();

@@ -1,195 +1,149 @@
-#!/usr/bin/env bash
-# Usage: ./tidy.sh [--staged]
-# JOBS sets parallelism (default: CPU count); BUILD_DIR defaults to out.
-set -euo pipefail
+#!/bin/sh
+# Run the pinned LLVM driver on the GN compilation database.
+set -eu
 
-REPO_ROOT="$(cd "$(dirname "$0")" && pwd -P)"
-cd "$REPO_ROOT"
-
-fail() {
-    printf 'tidy: %s\n' "$*" >&2
-    exit 1
+usage='usage: ./tidy.sh [--ci {linux-x64,macos-x64}]
+  With no options, build incrementally and check staged sources.
+  --ci deletes and rebuilds out/tidy-<target>, then runs full analysis.
+  linux-x64 requires Linux x64. macos-x64 supports macOS x64 and Linux x64.'
+fail() { printf 'tidy: %s\n' "$*" >&2; exit 1; }
+bad_usage() { printf '%s\n' "$usage" >&2; exit 2; }
+bad_jobs() { printf 'tidy: JOBS must be a positive integer\n' >&2; exit 2; }
+require_tool() {
+    [ -f "$1" ] && [ -x "$1" ] || fail "missing executable $1 (see the artifact setup in README.md)"
 }
 
-if [ "$#" -gt 1 ] || { [ "$#" -eq 1 ] && [ "$1" != --staged ]; }; then
-    fail "usage: ./tidy.sh [--staged]"
-fi
-if [[ -n "${JOBS:-}" && ! "$JOBS" =~ ^0*[1-9][0-9]*$ ]]; then
-    fail "JOBS must be a positive integer"
-fi
-
-TIDY_WORK=$(mktemp -d "${TMPDIR:-/tmp}/monorepo-tidy.XXXXXX")
-trap 'rm -rf "$TIDY_WORK"' EXIT
-STAGED=false
-CONFIG_CHANGED=false
-if [ "${1:-}" = --staged ]; then
-    STAGED=true
-    git diff --cached --name-only --no-renames -z -- argcv odin ipsw catalina > "$TIDY_WORK/paths"
-    : > "$TIDY_WORK/changed"
-    : > "$TIDY_WORK/existing"
-    while IFS= read -r -d '' path; do
-        case "$path" in
-            *.c|*.cc|*.cpp|*.h|*.hpp)
-                printf '%s\0' "$REPO_ROOT/$path" >> "$TIDY_WORK/changed"
-                if [ -e "$path" ]; then
-                    printf '%s\0' "$REPO_ROOT/$path" >> "$TIDY_WORK/existing"
-                fi
+ci_target=
+build_dir=${BUILD_DIR:-out}
+case "$#:${1:-}" in
+    0:) ;;
+    1:-h|1:--help) printf '%s\n' "$usage"; exit 0 ;;
+    2:--ci|1:--ci=*)
+        ci_target=${2:-${1#--ci=}}
+        host=$(uname -sm)
+        case "$ci_target" in
+            linux-x64)
+                [ "$host" = 'Linux x86_64' ] || fail "--ci linux-x64 requires a Linux x64 host (got $host)"
+                target_os=linux
                 ;;
+            macos-x64)
+                case "$host" in
+                    'Darwin x86_64'|'Linux x86_64') ;;
+                    *) fail "--ci macos-x64 requires a macOS x64 or Linux x64 host (got $host)" ;;
+                esac
+                target_os=mac
+                ;;
+            *) bad_usage ;;
         esac
-    done < "$TIDY_WORK/paths"
-    if [ ! -s "$TIDY_WORK/changed" ]; then
-        echo "tidy: no staged project source/header changes; skipping"
+        build_dir=out/tidy-$ci_target
+        ;;
+    *) bad_usage ;;
+esac
+case ${JOBS:-} in
+    *[!0-9]*) bad_jobs ;;
+    ''|*[1-9]*) ;;
+    *) bad_jobs ;;
+esac
+
+unset CDPATH
+cd -P -- "$(dirname "$0")"
+root=$PWD
+gn=$root/tool/gn/gn
+ninja=$root/tool/ninja/ninja
+tidy=$root/tool/clang/bin/clang-tidy
+runner=$root/tool/clang/bin/run-clang-tidy
+
+require_tool "$ninja"
+set -- -C "$build_dir"
+if [ -n "${JOBS:-}" ]; then
+    set -- "$@" -j "$JOBS"
+fi
+if [ -n "$ci_target" ]; then
+    require_tool "$gn"
+    [ ! -L out ] && [ ! -L "$build_dir" ] || fail "cannot clean a symlinked CI build directory: $build_dir"
+    mkdir -p out
+    # Hold the target lock across cleanup, compilation and analysis in this checkout.
+    exec 9>>"out/.tidy-$ci_target.lock"
+    python3 -c 'import fcntl; fcntl.flock(9, fcntl.LOCK_EX)'
+    rm -rf -- "$build_dir"
+    "$gn" gen "$build_dir" --check \
+        "--args=target_os=\"$target_os\" target_cpu=\"x64\" is_debug=true is_component_build=true"
+    set -- "$@" default tests
+elif [ ! -f "$build_dir/build.ninja" ]; then
+    fail "no Ninja build in $build_dir (initialize it with ./tool/gn/gn gen \"$build_dir\" --check)"
+fi
+"$ninja" "$@"
+
+# The upstream filters are Python regexes. Quote metacharacters in literal paths.
+root_regex=$(python3 -c 'import re, sys; print(re.escape(sys.argv[1]))' "$root/")
+set -- argcv odin ipsw catalina
+project_regex=$(IFS='|'; printf '%s' "$*")
+source_filter="(?s)\A$root_regex($project_regex)/.*\.(c|cc|cpp)\Z"
+
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/monorepo-tidy.XXXXXX")
+trap 'rm -rf -- "$scratch"' 0
+# The upstream runner can return success after Ctrl-C.
+trap 'exit 130' INT
+
+if [ -z "$ci_target" ]; then
+    git diff --cached --no-renames --name-only --diff-filter=ACMRT -z -- "$@" > "$scratch/staged"
+    # Encode embedded newlines as \n so sh can read one literal regex per line.
+    python3 -c '
+import os
+import re
+import sys
+
+for path in sys.stdin.buffer.read().split(b"\0"):
+    if path.endswith((b".c", b".cc", b".cpp")) and os.path.isfile(path):
+        pattern = br"\n".join(re.escape(part) for part in os.path.abspath(path).split(b"\n"))
+        sys.stdout.buffer.write(br"\A" + pattern + br"\Z" + b"\n")
+' < "$scratch/staged" > "$scratch/filters"
+    set --
+    while IFS= read -r pattern; do
+        set -- "$@" "$pattern"
+    done < "$scratch/filters"
+    if [ "$#" -eq 0 ]; then
+        echo 'tidy: no staged implementation files to check'
         exit 0
     fi
-    git diff --cached --name-only -z -- .gn '*.gn' '*.gni' > "$TIDY_WORK/configs"
-    git diff --name-only -z -- .gn '*.gn' '*.gni' >> "$TIDY_WORK/configs"
-    [ ! -s "$TIDY_WORK/configs" ] || CONFIG_CHANGED=true
 fi
 
-GN="$REPO_ROOT/tool/gn/gn"
-NINJA="$REPO_ROOT/tool/ninja/ninja"
-JQ="$REPO_ROOT/tool/jq"
-CLANG_TIDY="$REPO_ROOT/tool/clang/bin/clang-tidy"
-RUNNER="$REPO_ROOT/tool/clang/bin/run-clang-tidy"
-REQUIRED=("$GN" "$CLANG_TIDY" "$RUNNER")
-if "$STAGED"; then
-    REQUIRED+=("$NINJA" "$JQ")
-fi
-for tool in "${REQUIRED[@]}"; do
-    [ -f "$tool" ] && [ -x "$tool" ] || fail "$tool is not executable; see the tool setup in README.md"
-done
+require_tool "$tidy"
+require_tool "$runner"
+[ -f "$build_dir/compile_commands.json" ] ||
+    fail "missing $build_dir/compile_commands.json (regenerate it with ./tool/gn/gn gen \"$build_dir\" --check)"
+build_dir=$(cd -P -- "$build_dir" && pwd -P)
 
-BUILD_DIR="${BUILD_DIR:-out}"
-echo "tidy: regenerating $BUILD_DIR/compile_commands.json"
-"$GN" gen "$BUILD_DIR" --check \
-    --add-export-compile-commands='//argcv/*' \
-    --add-export-compile-commands='//odin/*' \
-    --add-export-compile-commands='//ipsw/*' \
-    --add-export-compile-commands='//catalina/*'
-BUILD_DIR="$(cd "$BUILD_DIR" && pwd -P)"
-
-escape_regex() {
-    printf '%s' "$1" | sed 's/[][(){}.^$*+?|\\]/\\&/g'
+run_tidy() {
+    python3 -u "$runner" -p "$build_dir" -clang-tidy-binary "$tidy" \
+        -source-filter "$source_filter" -j "${JOBS:-0}" -quiet "$@"
 }
-
-FILE_FILTER='.*'
-if "$STAGED"; then
-    # Keep jq helpers inline; the temporary module is removed on exit.
-    cat > "$TIDY_WORK/tidy.jq" <<'JQ'
-# Paths in Ninja's database and dependency log are relative to their build directory.
-def tidy_path($base):
-  (if startswith("/") then . else $base + "/" + . end)
-  | split("/")
-  | reduce .[] as $part ([];
-      if $part == "" or $part == "." then .
-      elif $part == ".." then .[:-1]
-      else . + [$part] end)
-  | "/" + join("/");
-
-def tidy_units($root; $build):
-  map(.directory as $directory
-      | .file |= tidy_path($directory)
-      | select(.file | startswith($root + "/"))
-      | select(.file | ltrimstr($root + "/") | test("^(argcv|odin|ipsw|catalina)/.*\\.(c|cc|cpp)$"))
-      | .output |= tidy_path($directory)
-      | if (.output | startswith($build + "/")) then .
-        else error("object output is outside BUILD_DIR: " + .output) end
-      | if any([.file, .output][]; test("[\r\n]")) then
-          error("Ninja dependency output cannot represent a newline in a path")
-        else . end
-      | .target = (.output | ltrimstr($build + "/")))
-  | unique_by(.output)
-  | if length == 0 then error("no project compilation units in the selected build") else . end;
-
-def tidy_dependencies($build):
-  split("\n\n") | map(select(length > 0)
-    | split("\n") as $lines
-    | (($lines[0] | capture("^(?<output>.+): #deps (?<count>[0-9]+), deps mtime [0-9]+ \\(VALID\\)$"))
-       // error("unusable refreshed Ninja dependency record: " + $lines[0])) as $header
-    | $lines[1:] as $paths
-    | if ($paths | length) != ($header.count | tonumber)
-         or any($paths[]; startswith("    ") | not) then
-        error("incomplete refreshed Ninja dependency record: " + $header.output)
-      else {key: ($header.output | tidy_path($build)),
-            value: ($paths | map(.[4:] | tidy_path($build)))} end)
-  | from_entries;
-
-def tidy_selection($build; $units; $changed; $existing; $built; $explain; $config_changed):
-  tidy_dependencies($build) as $deps
-  | ($changed | split("\u0000") | map(select(length > 0))) as $changed
-  | ($existing | split("\u0000") | map(select(length > 0))) as $existing
-  | ($built | split("\n")) as $commands
-  | ($explain | split("\n") | map(
-      select(startswith("ninja explain: command line changed for "))
-      | ltrimstr("ninja explain: command line changed for ") | tidy_path($build))) as $new_commands
-  | [$units[] | . as $unit
-     | ($deps[$unit.output] // error("no Ninja dependency record for " + $unit.output)) as $includes
-     | if ($includes | index($unit.file)) == null then
-         error("Ninja dependencies do not include source " + $unit.file)
-       else . end
-     | {file: .file,
-        covered: ([$unit.file] + $includes | map(. as $path | select($changed | index($path))) | unique),
-        # GN changes may affect sources that are not themselves staged.
-        rebuilt: (($config_changed and (($commands | index($unit.command)) != null))
-                  or ($new_commands | index($unit.output)) != null)}] as $matches
-  | ($matches | map(.covered[]) | unique) as $covered
-  | ($existing - $covered) as $uncovered
-  | if ($uncovered | length) > 0 then
-      error("no compilation unit covers staged path(s): " + ($uncovered | join(", ")))
-    else {files: ([$matches[] | select((.covered | length) > 0 or .rebuilt) | .file] | unique),
-          deleted: ($changed - $covered)} end;
-JQ
-
-    # Ninja supplies explicit object outputs, so no shell-command parsing is needed.
-    "$NINJA" -C "$BUILD_DIR" -t compdb > "$TIDY_WORK/compdb.json"
-    "$JQ" -L "$TIDY_WORK" --arg root "$REPO_ROOT" --arg build "$BUILD_DIR" \
-        'include "tidy"; tidy_units($root; $build)' \
-        "$TIDY_WORK/compdb.json" > "$TIDY_WORK/units.json"
-    "$JQ" -j '.[] | .target, "\u0000"' "$TIDY_WORK/units.json" > "$TIDY_WORK/targets"
-    TARGETS=()
-    while IFS= read -r -d '' target; do
-        TARGETS+=("$target")
-    done < "$TIDY_WORK/targets"
-
-    echo "tidy: updating ${#TARGETS[@]} project object(s), including test objects"
-    NINJA_ARGS=(-C "$BUILD_DIR" -v -d explain)
-    [ -z "${JOBS:-}" ] || NINJA_ARGS+=(-j "$JOBS")
-    # Retain the commands actually rebuilt, and reasons for changed compiler flags.
-    if NINJA_STATUS='' "$NINJA" "${NINJA_ARGS[@]}" "${TARGETS[@]}" \
-        2> "$TIDY_WORK/explain" | tee "$TIDY_WORK/built"; then
-        :
-    else
-        status=$?
-        cat "$TIDY_WORK/explain" >&2
-        exit "$status"
-    fi
-    "$NINJA" -C "$BUILD_DIR" -t deps "${TARGETS[@]}" > "$TIDY_WORK/deps"
-    "$JQ" -Rs -L "$TIDY_WORK" --arg build "$BUILD_DIR" \
-        --slurpfile units "$TIDY_WORK/units.json" \
-        --rawfile changed "$TIDY_WORK/changed" --rawfile existing "$TIDY_WORK/existing" \
-        --rawfile built "$TIDY_WORK/built" --rawfile explain "$TIDY_WORK/explain" \
-        --argjson config_changed "$CONFIG_CHANGED" \
-        'include "tidy";
-         tidy_selection($build; $units[0]; $changed; $existing; $built; $explain; $config_changed)' \
-        "$TIDY_WORK/deps" > "$TIDY_WORK/selected.json"
-    "$JQ" -r '.deleted[] | "tidy: deleted path has no remaining compiled includer: " + .' \
-        "$TIDY_WORK/selected.json"
-    COUNT=$("$JQ" '.files | length' "$TIDY_WORK/selected.json")
-    if [ "$COUNT" -eq 0 ]; then
-        echo "tidy: no remaining compilation units affected by staged deletions; skipping"
-        exit 0
-    fi
-    echo "tidy: selected $COUNT source file(s)"
-    "$JQ" -j '.files[] | ., "\u0000"' "$TIDY_WORK/selected.json" > "$TIDY_WORK/files"
-    FILE_FILTER=''
-    while IFS= read -r -d '' source; do
-        printf '  %s\n' "${source#"$REPO_ROOT/"}"
-        FILE_FILTER="$FILE_FILTER|\A$(escape_regex "$source")\Z"
-    done < "$TIDY_WORK/files"
-    FILE_FILTER="${FILE_FILTER#|}"
+if [ -z "$ci_target" ]; then
+    run_tidy "$@"
+    exit 0
 fi
 
-SOURCE_FILTER="(?s)\A$(escape_regex "$REPO_ROOT")/(argcv|odin|ipsw|catalina)/.*\.(c|cc|cpp)\Z"
-python3 -u "$RUNNER" -p "$BUILD_DIR" \
-    -clang-tidy-binary "$CLANG_TIDY" -source-filter "$SOURCE_FILTER" \
-    -j "${JOBS:-0}" -quiet "$FILE_FILTER"
+# POSIX sh reports tee's status for this pipeline. Save the runner's status too.
+{
+    status=0
+    run_tidy '.*' || status=$?
+    printf '%s\n' "$status" > "$scratch/status"
+} | tee "$scratch/log"
+status=$(cat "$scratch/status")
+[ "$status" -eq 0 ] || exit "$status"
+
+# LLVM succeeds on an empty selection. Check the pinned driver's completed commands.
+LC_ALL=C grep -q '^\[[[:space:]]*\([1-9][0-9]*\)/\1\]\[' "$scratch/log" ||
+    fail 'full analysis did not complete any nonempty selection'
+completed=$(LC_ALL=C grep -E '^\[[[:space:]]*[0-9]+/[0-9]+\]\[[0-9.]+s\] ' "$scratch/log")
+# shlex.join quotes the final source argument if any part of the filename needs it.
+quoted_root=$(printf '%s\n' "$root" | sed "s/'/'\"'\"'/g")
+if [ "$ci_target" = linux-x64 ]; then
+    set -- argcv odin
+fi
+for project do
+    case "$completed" in
+        *" -quiet $root/$project/"*|*" -quiet '$quoted_root/$project/"*) ;;
+        *) fail "no sources analyzed for $project" ;;
+    esac
+done

@@ -39,7 +39,7 @@ static uint64_t ticks_to_ns(uint64_t ticks, mach_timebase_info_data_t scale) {
 // Export the missing Darwin ABI entry point for binary consumers.
 // NOLINTNEXTLINE(bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp,misc-use-internal-linkage)
 int __ulock_wait2(uint32_t operation, void *address, uint64_t value,
-                  uint64_t timeout_ns, uint64_t value2) {
+                 uint64_t timeout_ns, uint64_t value2) {
   // value2 is reserved and unused by the XNU implementation this replaces.
   (void)value2;
   uint64_t deadline = operation & COMPAT_ULF_DEADLINE ? timeout_ns : 0;
@@ -136,11 +136,13 @@ static int copy_vectors(const struct iovec *vectors, int count,
 // close/reuse races, guarded fds and unusual descriptor types remain different.
 static int check_vector_fd(int fd, int writing) {
   // Catalina's ordinary fcntl checks cancellation even for F_GETFL.
-  int flags = fcntl_nocancel(fd, F_GETFL, 0);
-  if (flags == -1)
+  const int result = fcntl_nocancel(fd, F_GETFL, 0);
+  if (result == -1)
     return -1;
-  int mode = flags & O_ACCMODE;
-  if ((writing ? mode == O_RDONLY : mode == O_WRONLY) || (flags & O_EVTONLY)) {
+  const unsigned flags = (unsigned)result;
+  const unsigned mode = flags & (unsigned)O_ACCMODE;
+  if ((writing ? mode == O_RDONLY : mode == O_WRONLY) ||
+      (flags & (unsigned)O_EVTONLY)) {
     errno = EBADF;
     return -1;
   }
@@ -161,10 +163,10 @@ static int check_vector_fd(int fd, int writing) {
 // These definitions are exported under their Darwin $NOCANCEL symbol names.
 // NOLINTNEXTLINE(misc-use-internal-linkage)
 ssize_t compat_preadv(int, const struct iovec *, int,
-                      off_t) __asm("_preadv$NOCANCEL");
+                     off_t) __asm("_preadv$NOCANCEL");
 // NOLINTNEXTLINE(misc-use-internal-linkage)
 ssize_t compat_pwritev(int, const struct iovec *, int,
-                       off_t) __asm("_pwritev$NOCANCEL");
+                      off_t) __asm("_pwritev$NOCANCEL");
 
 ssize_t compat_preadv(int fd, const struct iovec *vectors, int count,
                       off_t offset) {

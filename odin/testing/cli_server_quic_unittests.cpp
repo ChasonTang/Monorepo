@@ -5,6 +5,7 @@
 #include "odin/cli.h"
 #include "odin/cli_server.h"
 #include "odin/event_loop.h"
+#include "odin/fd_flags.h"
 #include "odin/protocol.h"
 #include "odin/server_xqc_runtime.h"
 #include "odin/testing/cli_server_internal_test.h"
@@ -25,7 +26,6 @@
 #include <cstdio>
 #include <cstring>
 #include <deque>
-#include <fcntl.h>
 #include <functional>
 #include <netinet/in.h>
 #include <poll.h>
@@ -341,8 +341,7 @@ int OpenLoopbackListener(uint16_t *out_port) {
   }
   const int reuse = 1;
   (void)setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
-  const int flags = fcntl(fd, F_GETFL, 0);
-  if (flags == -1 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) != 0) {
+  if (odin_fd_set_nonblocking(fd) != 0) {
     close(fd);
     return -1;
   }

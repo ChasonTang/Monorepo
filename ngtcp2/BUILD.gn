@@ -16,11 +16,6 @@ config("ngtcp2_public_config") {
     "lib/includes",
     "crypto/includes",
   ]
-
-  # Match component() and upstream's static-library export annotations.
-  if (!is_component_build) {
-    defines = [ "NGTCP2_STATICLIB" ]
-  }
 }
 
 config("ngtcp2_internal_config") {
@@ -28,6 +23,9 @@ config("ngtcp2_internal_config") {
     "HAVE_CONFIG_H=1",
     "BUILDING_NGTCP2",
   ]
+  if (!is_component_build) {
+    defines += [ "NGTCP2_STATICLIB" ]
+  }
   include_dirs = [
     _ngtcp2_config_dir,
     "lib",

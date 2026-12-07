@@ -101,6 +101,8 @@ TEST_P(ArgcvParsingTest, RfcCase) {
   }
 }
 
+// GoogleTest declares the tuple used to validate the macro arguments.
+// NOLINTNEXTLINE(misc-const-correctness)
 INSTANTIATE_TEST_SUITE_P(
     Rfc, ArgcvParsingTest,
     testing::ValuesIn<ParseCase>({
@@ -216,6 +218,8 @@ TEST_P(ArgcvDescriptorTest, RfcCase) {
   }
 }
 
+// GoogleTest declares the tuple used to validate the macro arguments.
+// NOLINTNEXTLINE(misc-const-correctness)
 INSTANTIATE_TEST_SUITE_P(
     Rfc, ArgcvDescriptorTest,
     testing::ValuesIn<DescriptorCase>({

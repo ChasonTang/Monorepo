@@ -78,9 +78,8 @@ static void cli_signal_handler(int signum) {
   g_odin_cli_server_signal_seen = signum;
 }
 
-static int range_match(uint32_t ip, uint32_t base, int prefix) {
-  const uint32_t mask =
-      prefix == 0 ? 0u : (uint32_t)(0xffffffffu << (32 - prefix));
+static int range_match(uint32_t ip, uint32_t base, unsigned prefix) {
+  const uint32_t mask = prefix == 0 ? 0u : UINT32_MAX << (32u - prefix);
   return (ip & mask) == (base & mask);
 }
 

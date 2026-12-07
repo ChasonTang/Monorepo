@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "odin/event_loop.h"
+#include "odin/fd_flags.h"
 #include "odin/testing/event_loop_internal_test.h"
 #if defined(ODIN_ACCEPT_LOOP_TESTING)
 #include "odin/testing/accept_loop_internal_test.h"
@@ -123,8 +124,7 @@ int OpenLoopbackListener(uint16_t *out_port) {
   }
   const int reuse = 1;
   (void)setsockopt(lfd, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
-  const int flags = fcntl(lfd, F_GETFL, 0);
-  if (flags == -1 || fcntl(lfd, F_SETFL, flags | O_NONBLOCK) == -1) {
+  if (odin_fd_set_nonblocking(lfd) == -1) {
     close(lfd);
     return -1;
   }
@@ -245,7 +245,10 @@ TEST(OdinAcceptLoopTest, T1) {
     EXPECT_EQ(state.on_error_calls, 0);
     EXPECT_FALSE(state.timed_out);
     const int cfd = state.on_accept_fds[0];
-    EXPECT_NE(fcntl(cfd, F_GETFL) & O_NONBLOCK, 0);
+    const int flags = fcntl(cfd, F_GETFL);
+    ASSERT_NE(flags, -1);
+    EXPECT_NE(static_cast<unsigned>(flags) & static_cast<unsigned>(O_NONBLOCK),
+              0u);
 
     ASSERT_EQ(write(cfd, "hi", 2), 2) << std::strerror(errno);
     char buf[2] = {0, 0};

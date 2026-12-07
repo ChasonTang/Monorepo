@@ -40,6 +40,7 @@
 #include <vector>
 
 #include "odin/event_loop.h"
+#include "odin/fd_flags.h"
 #include "odin/protocol.h"
 #include "odin/testing/connect_session_internal_test.h"
 #include "odin/testing/dns_resolver_internal_test.h"
@@ -117,9 +118,7 @@ void WatchdogCb(odin_event_loop_t *loop, odin_event_timer_t *timer,
 }
 
 void SetNonblock(int fd) {
-  const int flags = fcntl(fd, F_GETFL, 0);
-  ASSERT_NE(flags, -1) << std::strerror(errno);
-  ASSERT_EQ(fcntl(fd, F_SETFL, flags | O_NONBLOCK), 0) << std::strerror(errno);
+  ASSERT_EQ(odin_fd_set_nonblocking(fd), 0) << std::strerror(errno);
 }
 
 void MakeUnixPair(int *pa, int *pb) {
@@ -139,8 +138,7 @@ int OpenLoopbackListener(uint16_t *out_port) {
   }
   const int reuse = 1;
   (void)setsockopt(lfd, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
-  const int flags = fcntl(lfd, F_GETFL, 0);
-  if (flags == -1 || fcntl(lfd, F_SETFL, flags | O_NONBLOCK) == -1) {
+  if (odin_fd_set_nonblocking(lfd) == -1) {
     close(lfd);
     return -1;
   }
@@ -1082,7 +1080,7 @@ TEST(OdinServerSessionTest, T12) {
     EXPECT_EQ(saved, EEXIST);
     // NOLINTNEXTLINE(performance-no-int-to-ptr)
     EXPECT_EQ(ss, reinterpret_cast<odin_server_session_t *>(
-                      static_cast<uintptr_t>(0xDEADBEEFu)));
+                     static_cast<uintptr_t>(0xDEADBEEFu)));
     EXPECT_EQ(state.on_close_calls, 0);
     EXPECT_GE(fcntl(pb, F_GETFD), 0);
 
@@ -1777,19 +1775,20 @@ private:
   }
 
   static uint16_t ReadU16(const unsigned char *p) {
-    return static_cast<uint16_t>((p[0] << 8) | p[1]);
+    return static_cast<uint16_t>((static_cast<unsigned>(p[0]) << 8u) | p[1]);
   }
 
   static void PutU16(std::vector<unsigned char> *out, uint16_t value) {
-    out->push_back(static_cast<unsigned char>(value >> 8));
-    out->push_back(static_cast<unsigned char>(value & 0xff));
+    out->push_back(
+        static_cast<unsigned char>(static_cast<unsigned>(value) >> 8u));
+    out->push_back(static_cast<unsigned char>(value));
   }
 
   static void PutU32(std::vector<unsigned char> *out, uint32_t value) {
-    out->push_back(static_cast<unsigned char>(value >> 24));
-    out->push_back(static_cast<unsigned char>((value >> 16) & 0xff));
-    out->push_back(static_cast<unsigned char>((value >> 8) & 0xff));
-    out->push_back(static_cast<unsigned char>(value & 0xff));
+    out->push_back(static_cast<unsigned char>(value >> 24u));
+    out->push_back(static_cast<unsigned char>(value >> 16u));
+    out->push_back(static_cast<unsigned char>(value >> 8u));
+    out->push_back(static_cast<unsigned char>(value));
   }
 
   static ServerDnsAnswer A(unsigned char a, unsigned char b, unsigned char c,
@@ -1972,8 +1971,8 @@ void ExpectRespCode(int fd, uint16_t code) {
   ASSERT_EQ(n, sizeof(resp));
   EXPECT_EQ(resp[0], 0x01);
   EXPECT_EQ(resp[1], 0x02);
-  EXPECT_EQ(resp[2], static_cast<uint8_t>(code >> 8));
-  EXPECT_EQ(resp[3], static_cast<uint8_t>(code & 0xff));
+  EXPECT_EQ(resp[2], static_cast<uint8_t>(static_cast<unsigned>(code) >> 8u));
+  EXPECT_EQ(resp[3], static_cast<uint8_t>(code));
 }
 
 void RunServerLoop(odin_event_loop_t *loop, ServerSessionState *state,
@@ -2508,12 +2507,16 @@ TEST(OdinServerDnsTest, T7LocalNameRewritingSuppressed) {
     }
     odin_dns_resolver_test_cares_observation_t obs;
     ASSERT_EQ(odin_dns_resolver_test_cares_observation(&obs), 0);
+    // NOLINTBEGIN(bugprone-signed-bitwise)
     EXPECT_TRUE((obs.last_init_options_optmask & ARES_OPT_FLAGS) != 0);
     EXPECT_TRUE((obs.last_init_options_optmask & ARES_OPT_LOOKUPS) != 0);
+    // NOLINTEND(bugprone-signed-bitwise)
     EXPECT_STREQ(obs.last_init_options_lookups, "b");
+    // NOLINTBEGIN(bugprone-signed-bitwise)
     EXPECT_TRUE((obs.last_init_options_flags & ARES_FLAG_NOALIASES) != 0);
     EXPECT_TRUE((obs.last_init_options_flags & ARES_FLAG_NOSEARCH) != 0);
     EXPECT_TRUE((obs.last_ai_flags & ARES_AI_NOSORT) != 0);
+    // NOLINTEND(bugprone-signed-bitwise)
     EXPECT_EQ(state.on_close_err, ETIMEDOUT);
     odin_dns_resolver_destroy(resolver);
     EXPECT_EQ(close(pa), 0);
@@ -2734,9 +2737,7 @@ TEST(OdinServerDnsTest, T12Ipv6ResultReachesFilterAndDial) {
     if (lfd < 0) {
       GTEST_SKIP() << "IPv6 loopback socket unsupported";
     }
-    int flags = fcntl(lfd, F_GETFL, 0);
-    ASSERT_NE(flags, -1);
-    ASSERT_EQ(fcntl(lfd, F_SETFL, flags | O_NONBLOCK), 0);
+    ASSERT_EQ(odin_fd_set_nonblocking(lfd), 0);
     sockaddr_in6 addr6;
     std::memset(&addr6, 0, sizeof(addr6));
     addr6.sin6_family = AF_INET6;

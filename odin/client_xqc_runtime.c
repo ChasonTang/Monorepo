@@ -1404,7 +1404,7 @@ int odin_xqc_client_runtime_create(
     transport_callbacks.save_tp_cb = runtime_noop_save_string;
   }
   if ((config->conn_ssl_config->cert_verify_flag &
-       XQC_TLS_CERT_FLAG_NEED_VERIFY) != 0) {
+       (unsigned)XQC_TLS_CERT_FLAG_NEED_VERIFY) != 0) {
     if (config->transport_callbacks == NULL ||
         transport_callbacks.cert_verify_cb == NULL) {
       errno = EINVAL;

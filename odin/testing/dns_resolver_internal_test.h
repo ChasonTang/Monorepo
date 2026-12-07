@@ -30,12 +30,12 @@ typedef struct odin_dns_resolver_test_cares_observation_t {
   size_t getaddrinfo_calls;
   size_t ares_destroy_calls;
   size_t ares_freeaddrinfo_calls;
-  int last_init_options_optmask;
-  int last_init_options_flags;
+  unsigned last_init_options_optmask;
+  unsigned last_init_options_flags;
   char last_init_options_lookups[4];
   int last_init_options_timeout_ms;
   int last_init_options_tries;
-  int last_ai_flags;
+  unsigned last_ai_flags;
   int last_ai_family;
   size_t consumed_addr_results;
   size_t last_consumed_addr_count;

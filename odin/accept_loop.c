@@ -15,6 +15,7 @@
  */
 
 #include "odin/accept_loop.h"
+#include "odin/fd_flags.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -111,7 +112,7 @@ static int accept_one(odin_accept_loop_t *al, int *out_conn_fd, int *out_err) {
     return -1;
   }
 #endif
-  if (fcntl(r, F_SETFL, flags | O_NONBLOCK) == -1) {
+  if (fcntl(r, F_SETFL, odin_fd_nonblocking_flags(flags)) == -1) {
     const int saved = errno;
     close(r);
     *out_err = saved;

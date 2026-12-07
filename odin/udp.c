@@ -1,7 +1,7 @@
 #include "odin/udp.h"
+#include "odin/fd_flags.h"
 
 #include <errno.h>
-#include <fcntl.h>
 #include <netinet/in.h>
 #include <stdlib.h>
 #include <sys/socket.h>
@@ -27,14 +27,6 @@ struct odin_udp_t {
 static void udp_on_io(odin_event_loop_t *loop, odin_event_io_t *io, int fd,
                       unsigned int events, void *user_data);
 
-static int set_nonblocking(int fd) {
-  const int flags = fcntl(fd, F_GETFL, 0);
-  if (flags == -1) {
-    return -1;
-  }
-  return fcntl(fd, F_SETFL, flags | O_NONBLOCK);
-}
-
 int odin_udp_open(odin_event_loop_t *loop, const struct sockaddr *addr,
                   socklen_t addrlen, odin_udp_ready_cb on_ready,
                   void *user_data, odin_udp_t **out) {
@@ -57,7 +49,7 @@ int odin_udp_open(odin_event_loop_t *loop, const struct sockaddr *addr,
     errno = saved;
     return -1;
   }
-  if (set_nonblocking(u->fd) != 0) {
+  if (odin_fd_set_nonblocking(u->fd) != 0) {
     const int saved = errno;
     (void)close(u->fd);
     free(u);

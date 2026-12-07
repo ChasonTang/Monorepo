@@ -401,11 +401,13 @@ void ExpectNextTimerDelay(odin_event_loop_t *loop, uint64_t now_us,
 
 void ExpectDnsOnlyInitOptions(
     const odin_dns_resolver_test_cares_observation_t &obs) {
+  // NOLINTBEGIN(bugprone-signed-bitwise)
   EXPECT_TRUE((obs.last_init_options_optmask & ARES_OPT_FLAGS) != 0);
   EXPECT_TRUE((obs.last_init_options_optmask & ARES_OPT_LOOKUPS) != 0);
-  EXPECT_EQ((obs.last_init_options_optmask & ARES_OPT_EVENT_THREAD), 0);
+  EXPECT_EQ((obs.last_init_options_optmask & ARES_OPT_EVENT_THREAD), 0u);
   EXPECT_TRUE((obs.last_init_options_flags & ARES_FLAG_NOALIASES) != 0);
   EXPECT_TRUE((obs.last_init_options_flags & ARES_FLAG_NOSEARCH) != 0);
+  // NOLINTEND(bugprone-signed-bitwise)
   EXPECT_STREQ(obs.last_init_options_lookups, "b");
 }
 
@@ -536,19 +538,20 @@ private:
   }
 
   static uint16_t ReadU16(const unsigned char *p) {
-    return static_cast<uint16_t>((p[0] << 8) | p[1]);
+    return static_cast<uint16_t>((static_cast<unsigned>(p[0]) << 8u) | p[1]);
   }
 
   static void PutU16(std::vector<unsigned char> *out, uint16_t value) {
-    out->push_back(static_cast<unsigned char>(value >> 8));
-    out->push_back(static_cast<unsigned char>(value & 0xff));
+    out->push_back(
+        static_cast<unsigned char>(static_cast<unsigned>(value) >> 8u));
+    out->push_back(static_cast<unsigned char>(value));
   }
 
   static void PutU32(std::vector<unsigned char> *out, uint32_t value) {
-    out->push_back(static_cast<unsigned char>(value >> 24));
-    out->push_back(static_cast<unsigned char>((value >> 16) & 0xff));
-    out->push_back(static_cast<unsigned char>((value >> 8) & 0xff));
-    out->push_back(static_cast<unsigned char>(value & 0xff));
+    out->push_back(static_cast<unsigned char>(value >> 24u));
+    out->push_back(static_cast<unsigned char>(value >> 16u));
+    out->push_back(static_cast<unsigned char>(value >> 8u));
+    out->push_back(static_cast<unsigned char>(value));
   }
 
   bool ParseQuestion(const unsigned char *buf, size_t len, std::string *name,
@@ -903,8 +906,10 @@ TEST(OdinDnsResolverTest, T2) {
     ASSERT_EQ(odin_dns_resolver_test_cares_observation(&obs), 0);
     EXPECT_EQ(obs.getaddrinfo_calls, static_cast<size_t>(1));
     EXPECT_EQ(obs.ares_freeaddrinfo_calls, static_cast<size_t>(1));
+    // NOLINTBEGIN(bugprone-signed-bitwise)
     EXPECT_TRUE((obs.last_ai_flags & ARES_AI_NOSORT) != 0);
     EXPECT_TRUE((obs.last_ai_flags & ARES_AI_NUMERICSERV) != 0);
+    // NOLINTEND(bugprone-signed-bitwise)
     EXPECT_EQ(obs.last_ai_family, AF_INET);
 
     odin_dns_query_destroy(query);
@@ -950,8 +955,10 @@ TEST(OdinDnsResolverTest, T3) {
       ASSERT_EQ(odin_dns_resolver_test_cares_observation(&obs), 0);
       EXPECT_EQ(obs.getaddrinfo_calls, static_cast<size_t>(1));
       EXPECT_EQ(obs.last_ai_family, family);
+      // NOLINTBEGIN(bugprone-signed-bitwise)
       EXPECT_TRUE((obs.last_ai_flags & ARES_AI_NUMERICSERV) != 0);
       EXPECT_TRUE((obs.last_ai_flags & ARES_AI_NOSORT) != 0);
+      // NOLINTEND(bugprone-signed-bitwise)
 
       odin_dns_query_destroy(query);
       odin_dns_resolver_destroy(resolver);
@@ -1007,13 +1014,17 @@ TEST(OdinDnsResolverTest, T4) {
       ASSERT_EQ(odin_dns_resolver_test_cares_observation(&obs), 0);
       ExpectDnsOnlyInitOptions(obs);
       if (expect_nonzero_config) {
+        // NOLINTBEGIN(bugprone-signed-bitwise)
         EXPECT_TRUE((obs.last_init_options_optmask & ARES_OPT_TIMEOUTMS) != 0);
         EXPECT_TRUE((obs.last_init_options_optmask & ARES_OPT_TRIES) != 0);
+        // NOLINTEND(bugprone-signed-bitwise)
         EXPECT_EQ(obs.last_init_options_timeout_ms, 250);
         EXPECT_EQ(obs.last_init_options_tries, 1);
       } else {
-        EXPECT_EQ((obs.last_init_options_optmask & ARES_OPT_TIMEOUTMS), 0);
-        EXPECT_EQ((obs.last_init_options_optmask & ARES_OPT_TRIES), 0);
+        // NOLINTBEGIN(bugprone-signed-bitwise)
+        EXPECT_EQ((obs.last_init_options_optmask & ARES_OPT_TIMEOUTMS), 0u);
+        EXPECT_EQ((obs.last_init_options_optmask & ARES_OPT_TRIES), 0u);
+        // NOLINTEND(bugprone-signed-bitwise)
       }
       EXPECT_TRUE(fixture.Questions().empty());
 
@@ -1111,8 +1122,10 @@ TEST(OdinDnsResolverTest, T6) {
       odin_dns_resolver_test_cares_observation_t obs;
       ASSERT_EQ(odin_dns_resolver_test_cares_observation(&obs), 0);
       ExpectDnsOnlyInitOptions(obs);
+      // NOLINTBEGIN(bugprone-signed-bitwise)
       EXPECT_TRUE((obs.last_init_options_optmask & ARES_OPT_TIMEOUTMS) != 0);
       EXPECT_TRUE((obs.last_init_options_optmask & ARES_OPT_TRIES) != 0);
+      // NOLINTEND(bugprone-signed-bitwise)
       EXPECT_EQ(obs.last_init_options_timeout_ms, 250);
       EXPECT_EQ(obs.last_init_options_tries, 1);
 

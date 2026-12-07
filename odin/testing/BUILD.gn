@@ -192,6 +192,7 @@ executable("odin_unittests") {
     "//c-ares:cares",
     "//googletest:gtest",
     "//odin:odin_core",
+    "//odin:odin_fd_flags",
     "//xquic",
   ]
 

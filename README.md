@@ -10,6 +10,11 @@
   apt-get install --no-install-recommends git curl ca-certificates unzip xz-utils
   ```
 
+- Static analysis also requires Python 3.8 or newer for the bundled LLVM
+  runner. On Debian, install it with
+  `apt-get install --no-install-recommends python3`. The optional Odin scope
+  checks and `docs/rfc_lint.py` also use Python.
+
 ## Quick Start
 
 ARTIFACT_STORE is the path to the local bare Git repository containing the
@@ -95,45 +100,46 @@ Clang's compiler-rt builtins, and the sysroot's libgcc_s for unwinding.
 
 ## Formatting and Static Analysis
 
-These checks cover `argcv/`, `odin/`, `ipsw/`, and `catalina/`, using bundled
-tools and the root `.clang-format` / `.clang-tidy` rules.
+For routine local checks, use the GN build initialized in Quick Start.
 
-`tidy.sh` requires `python3` for its Clang-Tidy runner. The optional Odin scope
-checks and `docs/rfc_lint.py` also require `python3`; the default build does not.
-
-For local source/header changes (`.c`, `.cc`, `.cpp`, `.h`, `.hpp`), stage the
-intended files and prefer `./tidy.sh --staged`. Configuration, script, and
-documentation-only changes do not need Tidy.
-
-```bash
-./tidy.sh --staged
-JOBS=12 BUILD_DIR=out ./tidy.sh --staged # optional overrides
+```sh
+./format.sh    # check formatting across all four projects
+./tidy.sh      # build incrementally, then check staged source files
 ```
 
-`JOBS` defaults to the logical CPU count and `BUILD_DIR` to `out/` relative to
-the repository root. Use an existing build directory appropriate for the change.
-Analysis uses working-tree contents. The command may first compile missing or
-outdated objects; it does not run unit tests. GN configuration edits are allowed;
-other sources rebuilt by accompanying GN edits may also be checked.
+`./tidy.sh` builds the default Ninja target in `out`. The `BUILD_DIR` override
+applies only to local runs. After Ninja succeeds, tidy checks staged `.c`,
+`.cc`, and `.cpp` files in the active target. It takes paths from the Git index,
+skips deleted files, and reads the remaining sources from the working tree.
+A header-only change still goes through the build. CI analyzes project headers
+through their translation units.
 
-Full analysis with `./tidy.sh` is normally reserved for the CI gate and can take
-over 10 minutes. If a local Tidy run reports an error, note the reason and skip
-Tidy for that change; do not automatically switch to a full run. Report the
-check as skipped or failed, not passed.
+**Full tidy runs are slow. Leave them to the explicit CI commands below.**
 
-| Error | Reason |
-| ----- | ------ |
-| `not executable` | A required local tool is missing or cannot be executed. |
-| GN or Ninja exits with an error | The selected build cannot be generated or compiled; see the preceding diagnostics. |
-| `no compilation unit covers staged path(s)` | A staged source is outside the selected build, or a header has no compiled consumer there. |
-| clang-tidy reports warnings or errors | The analyzer found issues in the selected code; retain the diagnostics when reporting the failed check. |
+| CI check | Supported hosts | Command | Coverage |
+| --- | --- | --- | --- |
+| Format | macOS x64 or Linux x64 | `./format.sh` | C/C++ sources and headers in `argcv`, `odin`, `ipsw`, and `catalina` |
+| Tidy Linux x64 | Linux x64 | `./tidy.sh --ci linux-x64` | All compiled project sources and tests for the Linux target (`argcv`, `odin`) |
+| Tidy macOS x64 | macOS x64 or Linux x64 | `./tidy.sh --ci macos-x64` | All compiled project sources and tests for the macOS target (all four projects) |
 
-Other checks are available when relevant:
+Each CI tidy run deletes and recreates its target's dedicated directory,
+`out/tidy-linux-x64` or `out/tidy-macos-x64`. It generates a GN Debug
+component build, compiles the `default` and `tests` targets with Ninja, then
+runs the full analysis after the build succeeds. Runs for the same target in
+one checkout wait for each other. The two CI configurations cover the Linux
+and Darwin backends and the Catalina x64 compatibility libraries. Code specific
+to iOS, arm64, or a release configuration needs a build for that target.
 
-```bash
-./format.sh        # format project C/C++ files in place
-./tool/gn/gn check out # check header dependencies in an existing build
-```
+Format uses the bundled `clang-format`. GN exports `compile_commands.json`
+for LLVM's bundled `run-clang-tidy` during normal build generation. Set `JOBS`
+to limit parallelism for both Ninja and tidy. Every reported tidy warning
+fails the check.
+
+Use `// NOLINT(check-name)` on the diagnostic line or
+`// NOLINTNEXTLINE(check-name)` immediately above it. The formatter preserves
+the corresponding physical line. For a statement with diagnostics on multiple
+lines, enclose just that statement with matching `NOLINTBEGIN(check-name)` and
+`NOLINTEND(check-name)` comments. Its body can still be formatted normally.
 
 ## Adding a Component
 
@@ -143,8 +149,7 @@ Other checks are available when relevant:
    and `static_library` when `is_component_build=false`.
 2. Declare `deps`; use `public_deps` when consumers need dependency headers.
    List exported headers in `public` and private headers in `sources`.
-3. Add an export macro in a public `export.h` and configure it through
-   `public_configs`, as shown below.
+3. Annotate public API declarations with a component-specific export macro.
 4. Use repository-relative includes, such as `"argcv/argcv.h"`.
 5. Add `//your_component/*` to `check_targets` in `.gn` for header checks.
 
@@ -152,27 +157,27 @@ GN does not evaluate preprocessor guards. For false positives from conditional
 test includes or wrappers including production `.c` files, add a per-include
 `nogncheck` with an explanation; keep target header checking enabled.
 
-Put settings required by public headers in `public_configs` and
-implementation-only settings in `configs`. Use a component-specific macro
-and config name, following [argcv/BUILD.gn](argcv/BUILD.gn):
+With the repository's `-fvisibility=hidden`, an ordinary C function exported
+from a shared library on Linux, macOS, or iOS needs default visibility in the
+source file that defines it. Including the annotated API declaration before
+the definition is sufficient. A caller can use a plain function declaration,
+so the shared-library define can go directly on the library target.
 
 ```gn
-config("your_component_public_config") {
-  # Match the shared-library branch of //build/component.gni.
+import("//build/component.gni")
+
+component("your_component") {
+  sources = [ "your_component.c" ]
+  public = [ "your_component.h" ]
+
   if (is_component_build) {
     defines = [ "YOUR_COMPONENT_SHARED_LIBRARY" ]
   }
 }
 ```
 
-Attach the config to each component target exposing these headers:
-
-```gn
-public_configs = [ ":your_component_public_config" ]
-```
-
-Include `export.h` from public headers and annotate API declarations with
-`YOUR_COMPONENT_EXPORT`. Follow [argcv/export.h](argcv/export.h):
+For example, `your_component.h` can define the export macro alongside the
+public functions it declares.
 
 ```c
 #if defined(YOUR_COMPONENT_SHARED_LIBRARY)
@@ -180,8 +185,12 @@ Include `export.h` from public headers and annotate API declarations with
 #else
 #define YOUR_COMPONENT_EXPORT
 #endif
+
+YOUR_COMPONENT_EXPORT int your_component_version(void);
 ```
 
-Match the macro condition to the shared-library branch of
-[component.gni](build/component.gni). Leave `YOUR_COMPONENT_SHARED_LIBRARY`
-undefined in static builds; do not define it as `0`.
+Leave `YOUR_COMPONENT_SHARED_LIBRARY` undefined in static builds because the
+header tests it with `defined`. Use `public_configs` for settings consumers
+need, such as default visibility on a C++ exception type thrown across library
+boundaries. Both `argcv` library targets set `ARGCV_SHARED_LIBRARY` through
+the same private config. See [argcv/BUILD.gn](argcv/BUILD.gn).

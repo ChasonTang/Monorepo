@@ -32,6 +32,7 @@
 #include <vector>
 
 #include "odin/event_loop.h"
+#include "odin/fd_flags.h"
 #include "odin/testing/event_loop_internal_test.h"
 #include "odin/transport.h"
 #include "odin/transport_fd.h"
@@ -126,9 +127,7 @@ void NoopIoCb(odin_event_loop_t *loop, odin_event_io_t *io, int fd,
 }
 
 void SetNonblock(int fd) {
-  const int flags = fcntl(fd, F_GETFL, 0);
-  ASSERT_NE(flags, -1) << std::strerror(errno);
-  ASSERT_EQ(fcntl(fd, F_SETFL, flags | O_NONBLOCK), 0) << std::strerror(errno);
+  ASSERT_EQ(odin_fd_set_nonblocking(fd), 0) << std::strerror(errno);
 }
 
 // socketpair(AF_UNIX): relay end (*relay_fd) is always nonblocking (§3.2.1);
@@ -217,10 +216,13 @@ void PollBothReady(int fd_a, int fd_b) {
       ADD_FAILURE() << "poll: " << std::strerror(errno);
       return;
     }
-    if (pfds[0].revents & (POLLIN | POLLERR | POLLHUP)) {
+    constexpr unsigned read_events = static_cast<unsigned>(POLLIN) |
+                                     static_cast<unsigned>(POLLERR) |
+                                     static_cast<unsigned>(POLLHUP);
+    if (static_cast<unsigned>(pfds[0].revents) & read_events) {
       ready_a = true;
     }
-    if (pfds[1].revents & (POLLIN | POLLERR | POLLHUP)) {
+    if (static_cast<unsigned>(pfds[1].revents) & read_events) {
       ready_b = true;
     }
   }
@@ -948,7 +950,7 @@ TEST(OdinRelayTest, T13) {
     std::thread writer([pa, &written] {
       std::vector<uint8_t> pattern(kPayload);
       for (size_t i = 0; i < kPayload; ++i) {
-        pattern[i] = static_cast<uint8_t>(i & 0xff);
+        pattern[i] = static_cast<uint8_t>(i);
       }
       size_t off = 0;
       while (off < kPayload) {
@@ -1026,8 +1028,7 @@ TEST(OdinRelayTest, T13) {
     ASSERT_EQ(collected.size(), kPayload);
     bool match = true;
     for (size_t i = 0; i < kPayload; ++i) {
-      if (static_cast<uint8_t>(collected[i]) !=
-          static_cast<uint8_t>(i & 0xff)) {
+      if (static_cast<uint8_t>(collected[i]) != static_cast<uint8_t>(i)) {
         match = false;
         break;
       }

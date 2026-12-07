@@ -15,6 +15,9 @@ check_targets = [
   "//ipsw/*",
 ]
 
+# Export compile commands for clang-tidy whenever GN generates a build.
+export_compile_commands = check_targets
+
 # Also validate dependencies included with <angle brackets> (e.g. gtest).
 check_system_includes = true
 

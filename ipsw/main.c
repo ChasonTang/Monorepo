@@ -374,11 +374,11 @@ static int search_symbol_table(const struct nlist_64 *nlist_base,
     const struct nlist_64 *sym = &nlist_base[start_index + i];
 
     /* Skip stabs debugging symbols */
-    if ((sym->n_type & N_STAB) != 0)
+    if ((sym->n_type & (unsigned)N_STAB) != 0)
       continue;
 
     /* Only consider symbols defined in a section */
-    if ((sym->n_type & N_TYPE) != N_SECT)
+    if ((sym->n_type & (unsigned)N_TYPE) != N_SECT)
       continue;
 
     /* Symbol must not be past the target address */
@@ -525,11 +525,11 @@ search_dylib_symbol_table(const uint8_t *cache, size_t cache_size,
     const struct nlist_64 *sym = &nlist[i];
 
     /* Skip stabs debugging symbols */
-    if ((sym->n_type & N_STAB) != 0)
+    if ((sym->n_type & (unsigned)N_STAB) != 0)
       continue;
 
     /* Only consider symbols defined in a section */
-    if ((sym->n_type & N_TYPE) != N_SECT)
+    if ((sym->n_type & (unsigned)N_TYPE) != N_SECT)
       continue;
 
     /* Symbol must not be past the target address */

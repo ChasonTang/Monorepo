@@ -201,8 +201,9 @@ TEST(OdinProtoReqTest, T1EncodeExactBytesAndAliasing) {
     expected.push_back(ODIN_PROTO_FRAME_CONNECT_REQ);
     expected.push_back(static_cast<uint8_t>(c.host_len));
     expected.insert(expected.end(), c.host.begin(), c.host.end());
-    expected.push_back(static_cast<uint8_t>((c.port >> 8) & 0xFFu));
-    expected.push_back(static_cast<uint8_t>(c.port & 0xFFu));
+    expected.push_back(
+        static_cast<uint8_t>(static_cast<unsigned>(c.port) >> 8u));
+    expected.push_back(static_cast<uint8_t>(c.port));
     ASSERT_EQ(expected.size(), c.total);
     EXPECT_EQ(flat, expected) << "host_len=" << c.host_len;
   }
@@ -307,7 +308,8 @@ TEST(OdinProtoReqTest, T4DecodeRejectsBadBytes) {
                                        sizeof(canonical), &canonical_n));
   ASSERT_EQ(canonical_n, static_cast<size_t>(16));
 
-  auto check = [](const uint8_t *buf, size_t n, odin_proto_status_t expected) {
+  const auto check = [](const uint8_t *buf, size_t n,
+                        odin_proto_status_t expected) {
     size_t consumed = kSentinelSize;
     odin_proto_connect_req_view_t view;
     view.host_off = kSentinelSize;
@@ -357,7 +359,7 @@ TEST(OdinProtoReqTest, T5DecodeNeedMoreAndTrailing) {
       FlattenConnectReqForTest("example.com", 11, 443, buf, 16, &frame_n));
   ASSERT_EQ(frame_n, static_cast<size_t>(16));
   for (size_t i = 0; i < 100; ++i) {
-    buf[16 + i] = static_cast<uint8_t>(i ^ 0x55);
+    buf[16 + i] = static_cast<uint8_t>(i ^ 0x55u);
   }
   uint8_t saved_trailing[100];
   std::memcpy(saved_trailing, &buf[16], 100);
@@ -435,7 +437,7 @@ TEST(OdinProtoRespTest, T3DecoderInteropAndTrailing) {
   odin_proto_encode_connect_resp(0xABCD, &frame);
   std::memcpy(buffer, frame.bytes, sizeof(frame.bytes));
   for (size_t i = 0; i < 100; ++i) {
-    buffer[ODIN_PROTO_CONNECT_RESP_SIZE + i] = static_cast<uint8_t>(i ^ 0x55);
+    buffer[ODIN_PROTO_CONNECT_RESP_SIZE + i] = static_cast<uint8_t>(i ^ 0x55u);
   }
   uint8_t saved_trailing[100];
   std::memcpy(saved_trailing, &buffer[ODIN_PROTO_CONNECT_RESP_SIZE], 100);

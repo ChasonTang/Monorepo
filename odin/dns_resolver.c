@@ -314,8 +314,9 @@ static int dns_ares_init_options(ares_channel_t **channelptr,
   odin_dns_resolver_test_cares_step_t step;
   int has_step;
   pthread_mutex_lock(&g_test_mu);
-  g_obs.last_init_options_optmask = optmask;
-  g_obs.last_init_options_flags = options != NULL ? options->flags : 0;
+  g_obs.last_init_options_optmask = (unsigned)optmask;
+  g_obs.last_init_options_flags =
+      options != NULL ? (unsigned)options->flags : 0u;
   memset(g_obs.last_init_options_lookups, 0,
          sizeof(g_obs.last_init_options_lookups));
   if (options != NULL && options->lookups != NULL) {
@@ -459,7 +460,7 @@ static void dns_ares_getaddrinfo(odin_dns_query_t *query, const char *node,
   odin_dns_resolver_test_addr_result_t addr_result;
   pthread_mutex_lock(&g_test_mu);
   g_obs.getaddrinfo_calls += 1;
-  g_obs.last_ai_flags = hints != NULL ? hints->ai_flags : 0;
+  g_obs.last_ai_flags = hints != NULL ? (unsigned)hints->ai_flags : 0u;
   g_obs.last_ai_family = hints != NULL ? hints->ai_family : 0;
   pthread_mutex_unlock(&g_test_mu);
 
@@ -615,6 +616,8 @@ static int ensure_cares_library(void) {
     return -1;
   }
 
+  // c-ares defines its flag bits using signed integer literals.
+  // NOLINTNEXTLINE(bugprone-signed-bitwise)
   const int status = dns_ares_library_init(ARES_LIB_INIT_ALL);
   if (status == ARES_SUCCESS) {
     g_library_state = 1;
@@ -1102,13 +1105,13 @@ static void on_io(odin_event_loop_t *loop, odin_event_io_t *io, int fd,
   ares_events.fd = (ares_socket_t)fd;
   ares_events.events = ARES_FD_EVENT_NONE;
   if (events & ODIN_EVENT_READ) {
-    ares_events.events |= ARES_FD_EVENT_READ;
+    ares_events.events |= (unsigned)ARES_FD_EVENT_READ;
   }
   if (events & ODIN_EVENT_WRITE) {
-    ares_events.events |= ARES_FD_EVENT_WRITE;
+    ares_events.events |= (unsigned)ARES_FD_EVENT_WRITE;
   }
   if (events & ODIN_EVENT_ERROR) {
-    ares_events.events |= ARES_FD_EVENT_READ;
+    ares_events.events |= (unsigned)ARES_FD_EVENT_READ;
   }
 
   const ares_status_t status =
@@ -1268,21 +1271,29 @@ int odin_dns_resolve_start(odin_dns_resolver_t *resolver, const char *name,
 
   struct ares_options options;
   memset(&options, 0, sizeof(options));
-  options.flags = ARES_FLAG_NOALIASES | ARES_FLAG_NOSEARCH;
+  // NOLINTBEGIN(bugprone-signed-bitwise)
+  options.flags =
+      (int)((unsigned)ARES_FLAG_NOALIASES | (unsigned)ARES_FLAG_NOSEARCH);
+  // NOLINTEND(bugprone-signed-bitwise)
   options.lookups = (char *)"b";
   options.sock_state_cb = dns_sock_state_cb;
   options.sock_state_cb_data = query;
-  int optmask = ARES_OPT_FLAGS | ARES_OPT_LOOKUPS | ARES_OPT_SOCK_STATE_CB;
+  // NOLINTBEGIN(bugprone-signed-bitwise)
+  unsigned optmask = (unsigned)ARES_OPT_FLAGS | (unsigned)ARES_OPT_LOOKUPS |
+                     (unsigned)ARES_OPT_SOCK_STATE_CB;
+  // NOLINTEND(bugprone-signed-bitwise)
   if (resolver->timeout_ms > 0) {
     options.timeout = resolver->timeout_ms;
-    optmask |= ARES_OPT_TIMEOUTMS;
+    // NOLINTNEXTLINE(bugprone-signed-bitwise)
+    optmask |= (unsigned)ARES_OPT_TIMEOUTMS;
   }
   if (resolver->tries > 0) {
     options.tries = resolver->tries;
-    optmask |= ARES_OPT_TRIES;
+    // NOLINTNEXTLINE(bugprone-signed-bitwise)
+    optmask |= (unsigned)ARES_OPT_TRIES;
   }
 
-  int status = dns_ares_init_options(&query->channel, &options, optmask);
+  int status = dns_ares_init_options(&query->channel, &options, (int)optmask);
   if (status != ARES_SUCCESS) {
     const int err = map_setup_status(status);
     free_query_storage(query);
@@ -1309,7 +1320,10 @@ int odin_dns_resolve_start(odin_dns_resolver_t *resolver, const char *name,
   hints.ai_family = family;
   hints.ai_socktype = SOCK_STREAM;
   hints.ai_protocol = IPPROTO_TCP;
-  hints.ai_flags = ARES_AI_NUMERICSERV | ARES_AI_NOSORT;
+  // NOLINTBEGIN(bugprone-signed-bitwise)
+  hints.ai_flags =
+      (int)((unsigned)ARES_AI_NUMERICSERV | (unsigned)ARES_AI_NOSORT);
+  // NOLINTEND(bugprone-signed-bitwise)
 
   dns_ares_getaddrinfo(query, query->name, query->service, &hints);
   if (after_cares_entrypoint(query, 1) != 0) {

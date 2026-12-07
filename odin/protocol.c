@@ -6,14 +6,22 @@
 #include <stddef.h>
 #include <stdint.h>
 
+static void write_u16_be(uint8_t *bytes, uint16_t value) {
+  bytes[0] = (uint8_t)((unsigned)value >> 8u);
+  bytes[1] = (uint8_t)value;
+}
+
+static uint16_t read_u16_be(const uint8_t *bytes) {
+  return (uint16_t)(((unsigned)bytes[0] << 8u) | bytes[1]);
+}
+
 void odin_proto_encode_connect_resp(uint16_t error_code,
                                     odin_proto_connect_resp_frame_t *out) {
   assert(out != NULL);
 
   out->bytes[0] = ODIN_PROTO_VERSION_V1;
   out->bytes[1] = ODIN_PROTO_FRAME_CONNECT_RESP;
-  out->bytes[2] = (uint8_t)((error_code >> 8) & 0xFF);
-  out->bytes[3] = (uint8_t)(error_code & 0xFF);
+  write_u16_be(&out->bytes[2], error_code);
 }
 
 odin_proto_status_t odin_proto_decode_connect_resp(const uint8_t *buf, size_t n,
@@ -39,7 +47,7 @@ odin_proto_status_t odin_proto_decode_connect_resp(const uint8_t *buf, size_t n,
     return ODIN_PROTO_NEED_MORE;
   }
 
-  *out_error_code = (uint16_t)(((uint16_t)buf[2] << 8) | (uint16_t)buf[3]);
+  *out_error_code = read_u16_be(&buf[2]);
   *out_consumed = ODIN_PROTO_CONNECT_RESP_SIZE;
   return ODIN_PROTO_OK;
 }
@@ -62,8 +70,7 @@ odin_proto_status_t odin_proto_encode_connect_req(const char *host,
   scratch_header[0] = ODIN_PROTO_VERSION_V1;
   scratch_header[1] = ODIN_PROTO_FRAME_CONNECT_REQ;
   scratch_header[2] = (uint8_t)host_len;
-  scratch_port[0] = (uint8_t)((port >> 8) & 0xFFu);
-  scratch_port[1] = (uint8_t)(port & 0xFFu);
+  write_u16_be(scratch_port, port);
 
   out_iov[0].base = scratch_header;
   out_iov[0].len = 3;
@@ -108,8 +115,7 @@ odin_proto_decode_connect_req(const uint8_t *buf, size_t n,
 
   out->host_off = 3;
   out->host_len = host_len;
-  out->port = (uint16_t)(((uint16_t)buf[3 + host_len] << 8) |
-                         (uint16_t)buf[4 + host_len]);
+  out->port = read_u16_be(&buf[3 + host_len]);
   *out_consumed = total;
   return ODIN_PROTO_OK;
 }

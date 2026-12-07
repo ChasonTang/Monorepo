@@ -27,6 +27,7 @@
 #include <unistd.h>
 
 #include "odin/event_loop.h"
+#include "odin/fd_flags.h"
 #include "odin/testing/event_loop_internal_test.h"
 #include "odin/transport.h"
 #if defined(ODIN_TRANSPORT_FD_TESTING)
@@ -101,9 +102,7 @@ void WatchdogCb(odin_event_loop_t *loop, odin_event_timer_t *timer,
 }
 
 void SetNonblock(int fd) {
-  const int flags = fcntl(fd, F_GETFL, 0);
-  ASSERT_NE(flags, -1) << std::strerror(errno);
-  ASSERT_EQ(fcntl(fd, F_SETFL, flags | O_NONBLOCK), 0) << std::strerror(errno);
+  ASSERT_EQ(odin_fd_set_nonblocking(fd), 0) << std::strerror(errno);
 }
 
 // socketpair(AF_UNIX): transport end (*fd) is always nonblocking; the peer end

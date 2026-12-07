@@ -34,6 +34,8 @@ TEST_P(ArgcvParseU16Test, RfcCase) {
   EXPECT_EQ(text, before);
 }
 
+// GoogleTest declares the tuple used to validate the macro arguments.
+// NOLINTNEXTLINE(misc-const-correctness)
 INSTANTIATE_TEST_SUITE_P(
     Rfc, ArgcvParseU16Test,
     testing::ValuesIn<ParseU16Case>({
@@ -218,6 +220,8 @@ TEST_P(ArgcvSplitHostportRfcTest, RfcCase) {
   ExpectSplitHostport(test.text, test.len, test.success, test.expected);
 }
 
+// GoogleTest declares the tuple used to validate the macro arguments.
+// NOLINTNEXTLINE(misc-const-correctness)
 INSTANTIATE_TEST_SUITE_P(
     Rfc, ArgcvSplitHostportRfcTest,
     testing::ValuesIn<SplitHostportCase>({
@@ -433,6 +437,8 @@ TEST_P(ArgcvValidateIpv4RfcTest, RfcCase) {
 
 // V02, E02, E04, and E09 are covered by S02, S03, S14, and S16, respectively.
 // E23 is covered by G02's comma replacement at offset 1.
+// GoogleTest declares the tuple used to validate the macro arguments.
+// NOLINTNEXTLINE(misc-const-correctness)
 INSTANTIATE_TEST_SUITE_P(
     Rfc, ArgcvValidateIpv4RfcTest,
     testing::ValuesIn<ValidateIpv4Case>({
@@ -623,6 +629,8 @@ TEST_P(ArgcvValidateIpv6RfcTest, RfcCase) {
 // V01, M02, E02, and X22 use exact-size objects below for ASan. Compression
 // representatives V10-V12, M05-M07, E10-E12, and X15-X16 are covered by
 // G01/G02.
+// GoogleTest declares the tuple used to validate the macro arguments.
+// NOLINTNEXTLINE(misc-const-correctness)
 INSTANTIATE_TEST_SUITE_P(
     Rfc, ArgcvValidateIpv6RfcTest,
     testing::ValuesIn<ValidateIpv6Case>({

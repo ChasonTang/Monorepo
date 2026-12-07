@@ -4,6 +4,7 @@
 
 #include "odin/cli.h"
 #include "odin/cli_client.h"
+#include "odin/fd_flags.h"
 #include "odin/testing/cli_client_internal_test.h"
 #include "odin/testing/client_session_internal_test.h"
 #include "odin/testing/client_xqc_runtime_internal_test.h"
@@ -126,14 +127,6 @@ public:
 private:
   pid_t pid_;
 };
-
-int SetNonblockFd(int fd) {
-  const int flags = fcntl(fd, F_GETFL, 0);
-  if (flags == -1) {
-    return -1;
-  }
-  return fcntl(fd, F_SETFL, flags | O_NONBLOCK);
-}
 
 bool WaitFd(int fd, short events, int deadline_ms, short *out_revents) {
   const auto start = std::chrono::steady_clock::now();
@@ -313,7 +306,7 @@ int OpenIpv4Listener(const char *ip, uint16_t want_port, bool reuse,
     const int one = 1;
     (void)setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
   }
-  if (SetNonblockFd(fd) != 0) {
+  if (odin_fd_set_nonblocking(fd) != 0) {
     const int saved = errno;
     close(fd);
     errno = saved;
@@ -358,7 +351,7 @@ int TcpConnectIpv4(const char *ip, uint16_t port, int deadline_ms) {
   if (fd < 0) {
     return -1;
   }
-  if (SetNonblockFd(fd) != 0) {
+  if (odin_fd_set_nonblocking(fd) != 0) {
     const int saved = errno;
     close(fd);
     errno = saved;
@@ -822,7 +815,7 @@ Rfc028QuicChild SpawnRfc028QuicChild(
       _exit(120);
     }
     if (runtime_trigger) {
-      if (SetNonblockFd(trigger_pipe[0]) != 0 ||
+      if (odin_fd_set_nonblocking(trigger_pipe[0]) != 0 ||
           odin_cli_client_test_set_runtime_trigger_fd(trigger_pipe[0]) != 0) {
         _exit(121);
       }

@@ -18,6 +18,10 @@
 # Test targets live in //odin/testing:BUILD.gn (notably :odin_unittests
 # and :odin_event_loop_testing).
 
+source_set("odin_fd_flags") {
+  public = [ "fd_flags.h" ]
+}
+
 source_set("odin_core") {
   public = [
     "cli.h",
@@ -64,6 +68,7 @@ source_set("odin") {
 source_set("odin_cli_client") {
   public = [ "cli_client.h" ]
   sources = [ "cli_client.c" ]
+  deps = [ ":odin_fd_flags" ]
 
   public_deps = [
     ":odin_accept_loop",
@@ -131,6 +136,7 @@ source_set("odin_dns_resolver") {
 source_set("odin_udp") {
   public = [ "udp.h" ]
   sources = [ "udp.c" ]
+  deps = [ ":odin_fd_flags" ]
 
   public_deps = [ ":odin_event_loop" ]
 }
@@ -183,6 +189,7 @@ source_set("odin_connect_session") {
 source_set("odin_dial") {
   public = [ "dial.h" ]
   sources = [ "dial.c" ]
+  deps = [ ":odin_fd_flags" ]
 
   public_deps = [ ":odin_event_loop" ]
 }
@@ -190,6 +197,7 @@ source_set("odin_dial") {
 source_set("odin_accept_loop") {
   public = [ "accept_loop.h" ]
   sources = [ "accept_loop.c" ]
+  deps = [ ":odin_fd_flags" ]
 
   public_deps = [ ":odin_event_loop" ]
 
