@@ -106,6 +106,12 @@ template("clang_toolchain") {
         # DT_SONAME avoids embedding the build path in consumers. $ORIGIN
         # locates sibling shared objects at runtime, like @loader_path above.
         shared_flags = "-Wl,-soname,{{target_output_name}}{{output_extension}} -Wl,-rpath,\\\$ORIGIN"
+
+        # Catch missing dependencies at link time. In ASan builds the
+        # executable supplies the sanitizer runtime symbols.
+        if (!is_asan) {
+          shared_flags += " -Wl,-z,defs"
+        }
         default_output_extension = ".so"
         toc_format = "elf"
       }

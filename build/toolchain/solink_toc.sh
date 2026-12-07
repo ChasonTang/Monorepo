@@ -1,12 +1,12 @@
-#!/bin/bash
+#!/bin/sh
 # Record the link interface of a shared library without tracking code layout.
 # Consumers link against the library but depend on this TOC with Ninja restat.
 # This is not a C/C++ ABI checker; headers remain compiler dependencies.
 #
-# Uses the pinned LLVM inspectors and the host's Bash 3.2 / POSIX awk utilities.
+# Uses the pinned LLVM inspectors and the host's POSIX shell utilities.
 # Like Chromium's solink wrappers and Android Soong's scripts/toc.sh, retain
 # library identity and symbols, and leave unchanged interfaces untouched.
-set -euo pipefail
+set -eu
 export LC_ALL=C
 
 fail() {
@@ -49,11 +49,11 @@ done
 case "$format" in
     macho)
         inspector=${tool_dir%/}/llvm-objdump
-        flags=(--macho --private-headers --exports-trie)
+        set -- --macho --private-headers --exports-trie
         ;;
     elf)
         inspector=${tool_dir%/}/llvm-readelf
-        flags=(--wide --dynamic-table --dyn-syms)
+        set -- --wide --dynamic-table --dyn-syms
         ;;
     *) fail "unsupported format: $format" ;;
 esac
@@ -61,11 +61,11 @@ esac
 # Keep temporary files beside the TOC so replacement is atomic, even when the
 # build directory is on a different filesystem from the system temp directory.
 work_dir=$(mktemp -d "${toc}.XXXXXX")
-trap 'rm -rf "$work_dir"' EXIT
+trap 'rm -rf "$work_dir"' 0
 trap 'exit 1' HUP INT TERM
 
 # Run separately from parsing so an inspector failure cannot produce a TOC.
-"$inspector" "${flags[@]}" "$library" > "$work_dir/raw"
+"$inspector" "$@" "$library" > "$work_dir/raw"
 : > "$work_dir/identity"
 : > "$work_dir/symbols"
 # Pass paths through the environment: awk -v interprets backslash escapes.
@@ -173,20 +173,16 @@ cat "$work_dir/identity" > "$work_dir/toc"
 sort "$work_dir/symbols" >> "$work_dir/toc"
 
 depfile_path() {
-    local escaped=$1
-    escaped=${escaped//\\/\\\\}
-    escaped=${escaped//\$/\$\$}
-    escaped=${escaped// /\\ }
-    escaped=${escaped//#/\\#}
-    printf '%s' "$escaped"
+    printf '%s\n' "$1" | sed -e 's/\\/\\\\/g' -e 's/\$/$$/g' -e 's/[ #]/\\&/g'
 }
 
 # Track the script and inspector too. Preserve symlink names as invoked so
 # replacing the toolchain or editing this script regenerates the interface.
-script_dir=$(cd "$(dirname "$0")" && pwd -L)
-printf '%s: %s %s\n' "$(depfile_path "$library")" \
-    "$(depfile_path "$script_dir/$(basename "$0")")" \
-    "$(depfile_path "$inspector")" > "$depfile"
+script_dir=$(CDPATH= cd "$(dirname "$0")" && pwd -L)
+dep_library=$(depfile_path "$library")
+dep_script=$(depfile_path "$script_dir/${0##*/}")
+dep_inspector=$(depfile_path "$inspector")
+printf '%s: %s %s\n' "$dep_library" "$dep_script" "$dep_inspector" > "$depfile"
 
 if [ -f "$work_dir/force" ] || ! cmp -s "$toc" "$work_dir/toc"; then
     mv -f "$work_dir/toc" "$toc"
