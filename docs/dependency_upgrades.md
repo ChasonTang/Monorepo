@@ -31,7 +31,7 @@ clang='git_revision:07d67299a15ce03b053736e2d31a668ee0576987'
 Each GN, Ninja, or Clang invocation publishes both `mac-amd64` and `linux-amd64`.
 Whenever Clang changes, publish `clang-mac-runtime-library` with the same locator.
 The script extracts seven runtime libraries from `fuchsia/third_party/clang/mac-arm64`
-and publishes them under `lib/darwin/` for the Linux host.
+and publishes them under `lib/darwin/` for Apple targets on both build hosts.
 
 On a Clang upgrade, check the bundled `ld64.lld` source for LLVM commit
 `788ea1105438bd866752d7758f4c305d4675e0cc` or an equivalent backport.
@@ -108,8 +108,8 @@ After publishing, replace the affected tags in [artifacts.lock](../artifacts.loc
 Keep the three tab-separated fields `host`, `artifact tag`, and `install directory`.
 
 - For GN, Ninja, and Clang, copy each published tag to its matching host row.
-- Use the same three Apple SDK tags and the same Linux sysroot tag for both hosts.
-- Update the Darwin runtime (`tool/darwin-runtime`) in the `linux-amd64` row.
+- For the Darwin runtime (`tool/darwin-runtime`), the three Apple SDKs, and the
+  Linux sysroot, copy each artifact's tag to both host rows.
 
 On each x86_64 macOS or Linux build host, set `store` to the local path of the
 populated artifact repository and sync the locked dependencies. Then verify the build.

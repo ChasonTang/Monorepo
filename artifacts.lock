@@ -3,6 +3,7 @@
 mac-amd64	gn/mac-amd64/git_revision/81b24e01531ecf0eff12ec9359a555ec3944ec4e	tool/gn
 mac-amd64	ninja/mac-amd64/version/2@1.11.1.chromium.4	tool/ninja
 mac-amd64	clang/mac-amd64/git_revision/07d67299a15ce03b053736e2d31a668ee0576987	tool/clang
+mac-amd64	clang-mac-runtime-library/git_revision/07d67299a15ce03b053736e2d31a668ee0576987	tool/darwin-runtime
 mac-amd64	macos-sdk/26.2-25c57	build/sdk/MacOSX.sdk
 mac-amd64	ios-sdk/26.2-23c53	build/sdk/iPhoneOS.sdk
 mac-amd64	ios-simulator-sdk/26.2-23c53	build/sdk/iPhoneSimulator.sdk

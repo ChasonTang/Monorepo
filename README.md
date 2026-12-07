@@ -123,9 +123,11 @@ Objective-C and Objective-C++ use ARC by default. Targets can disable it with
 `cflags_objc = [ "-fno-objc-arc" ]` for `.m` sources and
 `cflags_objcc = [ "-fno-objc-arc" ]` for `.mm` sources.
 
-Apple targets use the SDK's `usr/include/c++/v1` headers and link the system
-libc++ with `ld64.lld` and `-dead_strip_dylibs`. On Linux hosts, Apple link
-jobs use the Darwin compiler-rt libraries installed in `tool/darwin-runtime`.
+Apple targets use Clang's builtin headers and the SDK's `usr/include/c++/v1`
+headers. Both build hosts link the system libc++ with `ld64.lld` and
+`-dead_strip_dylibs` and pass `-resource-dir` pointing to `tool/darwin-runtime`.
+The `clang/mac-arm64` compiler-rt archives there provide the ARM64 SME helper
+`__arm_sme_state` missing from the pinned `clang/mac-amd64` archives.
 
 Linux x64 targets use the Bullseye sysroot's GCC 10 headers and libstdc++,
 Clang's compiler-rt builtins, and the sysroot's libgcc_s for unwinding.

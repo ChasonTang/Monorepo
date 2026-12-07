@@ -82,11 +82,9 @@ clean_env() {
     env -i HOME="$HOME" LC_ALL=C "PATH=$CLANG_BIN:/usr/bin:/bin:/usr/sbin:/sbin" \
         CONFIG_SITE=/dev/null PKG_CONFIG=/usr/bin/false "$@"
 }
-if [ "$HOST_OS" = Linux ]; then
-    darwin_runtime="$REPO_ROOT/tool/darwin-runtime"
-    [ -d "$darwin_runtime/lib/darwin" ] || fail "missing $darwin_runtime/lib/darwin; see README.md"
-    clang_resource_dir=$(clean_env "$CLANG_BIN/clang" -print-resource-dir)
-fi
+darwin_runtime="$REPO_ROOT/tool/darwin-runtime"
+[ -d "$darwin_runtime/lib/darwin" ] || fail "missing $darwin_runtime/lib/darwin; see README.md"
+clang_resource_dir=$(clean_env "$CLANG_BIN/clang" -print-resource-dir)
 
 configure_target() (
     name=$1 triple=$2 sdk=$3
@@ -98,11 +96,9 @@ configure_target() (
             host="${triple%%-*}-apple-darwin"
             platform_flags="--target=$triple -isysroot $sysroot"
             cxx_flags="-stdlib=libc++ -nostdinc++ -isystem $sysroot/usr/include/c++/v1"
-            link_flags="-fuse-ld=lld"
-            if [ "$HOST_OS" = Linux ]; then
-                # The Darwin runtime package supplies libraries only.
-                link_flags="$link_flags -resource-dir $darwin_runtime -isystem $clang_resource_dir/include"
-            fi
+            # Configure also compiles sources in its link probes, so it needs
+            # Clang's builtin headers alongside the separate runtime libraries.
+            link_flags="-fuse-ld=lld -resource-dir $darwin_runtime -isystem $clang_resource_dir/include"
             linker="$CLANG_BIN/ld64.lld"
             ;;
         *)

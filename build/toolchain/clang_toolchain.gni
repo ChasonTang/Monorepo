@@ -18,12 +18,11 @@ template("clang_toolchain") {
           "-stdlib=libc++ -nostdinc++ -isystem \"$sysroot/usr/include/c++/v1\""
       link_flags =
           "$compile_flags -fuse-ld=lld -stdlib=libc++ -Wl,-dead_strip_dylibs"
-      if (host_os == "linux") {
-        # The Darwin package supplies lib/darwin. Keep Clang's normal
-        # resource directory for builtin headers during compilation.
-        darwin_resources = rebase_path("//tool/darwin-runtime", root_build_dir)
-        link_flags += " -resource-dir \"$darwin_resources\""
-      }
+
+      # Limit the override to link jobs so Clang finds its builtin headers.
+      # Use an absolute path for the LC_RPATH that Clang adds for ASan.
+      darwin_resources = rebase_path("//tool/darwin-runtime")
+      link_flags += " -resource-dir \"$darwin_resources\""
     } else {
       # Find both GCC's generic and multiarch C++ headers, libstdc++, and
       # libgcc_s in the pinned sysroot.
